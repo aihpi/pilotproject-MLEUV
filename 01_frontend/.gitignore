@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.vite/
+coverage/
+.env
+apps/api/data/*.json
+# Rückmeldungen der Testenden — enthalten Entwurfstexte und Freitexte.
+apps/api/data/*.jsonl
+!apps/api/data/.gitkeep
+*.log
+.DS_Store
+
+# Ergebnis von npm run build:offline, wird bei Bedarf neu gebaut
+offline/

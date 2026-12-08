@@ -1,0 +1,22 @@
+# Confidential: the corpus and everything derived from it stays out of the image.
+# In the cluster it lives on the volume at /data (see Dockerfile).
+data/
+.data/
+*_lokal.yaml
+.env
+*.bak
+
+# Not needed to run the service.
+eval/
+tests/
+README.md
+Dockerfile
+docker-compose.yml
+
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+*.log
+.ruff_cache/

@@ -1,0 +1,9 @@
+services:
+  qdrant:
+    # Wie im Cluster (k8s/qdrant): ein Snapshot einer neueren Version lässt sich dort nicht einspielen.
+    image: qdrant/qdrant:v1.19.1
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - ./.data/qdrant:/qdrant/storage
