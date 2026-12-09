@@ -116,7 +116,8 @@ def sicherer_pfad(pfad):
 
 _EXPORT = ("import('./packages/shared/dist/index.js').then(m => console.log(JSON.stringify("
            "m.sections.flatMap(s => s.fields.map(f => ({abschnitt: Number(s.id), id: f.id, "
-           "label: f.label, kind: f.kind, options: f.options, help: f.help}))))))")
+           "label: f.label, kind: f.kind, options: f.options, help: f.help, "
+           "vorschlag: m.VORSCHLAGSFELDER.includes(f.id)}))))))")
 FELDQUELLE = {"quelle": None}
 
 
