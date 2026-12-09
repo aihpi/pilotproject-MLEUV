@@ -1283,6 +1283,77 @@ def such_eingrenzung(profil, foerderprofil):
     return nur_quellen, bevorzugt, ebenen, treffer
 
 
+def fundstellen_suchen(abschnitt_nr, felder, eingabe="", top_k=TOP_K, mit_belegen=True,
+                       abfrageart=None, ohne_dateien=None, suchtext=None, abschnittsbindung=None,
+                       profil=None, suchkontext=None, feldbindung=None, foerderprofil=None,
+                       vorbildtext=None, vergleichsrichtlinie=None, uhr=None):
+    """Die Fundstellensuche von `vorschlagen`, ohne den Vorschlag selbst.
+
+    Bei Feldbindung ruft der Satzfilter das Modell auf; der Vorschlag wird nicht erzeugt.
+
+    Eigene Funktion, damit das Messskript (`eval_fundstellen.py`) dieselbe Suche auslöst wie
+    das Formular, statt sie nachzubauen: Der Nachbau wich an Beschriftung, Profilfilter,
+    Abfrageart und EU-Eingrenzung ab und maß damit eine Suche, die es im Werkzeug nicht gab.
+
+    Ergibt {"bloecke", "metas", "profiltreffer", "vorbilder", "zaehler"}.
+    """
+    uhr = {} if uhr is None else uhr
+    if abfrageart and abfrageart not in ABFRAGEARTEN:
+        raise ValueError(f"Unbekannte Abfrageart {abfrageart!r}, "
+                         f"bekannt sind {sorted(ABFRAGEARTEN)}")
+    nur_arten = ABFRAGEARTEN.get(abfrageart)
+
+    # Unsere Abschnittsnummer IST der Baustein — 0, 9 und 10 tragen keine Nummer und damit
+    # auch keine Entsprechung im Korpus; dort bleibt die Suche ungebunden.
+    bindung = ABSCHNITTSBINDUNG if abschnittsbindung is None else abschnittsbindung
+    gebunden = bindung and 1 <= (abschnitt_nr or 0) <= 8
+    nur_baustein = abschnitt_nr if gebunden else None
+
+    # Titel, Anlagen und Schlussformel (0, 9, 10) tragen in keiner Richtlinie eine Nummer.
+    # Ohne Baustein greift die Bindung nicht, und ohne sie gewinnt der Allerweltssatz: Zu
+    # „Weitere Inhalte" kam am 08.10.2026 zweimal derselbe Satz „Für die Bewilligung,
+    # Auszahlung und Abrechnung … gelten die VV zu § 44 LHO" — er steht fast wortgleich in
+    # jeder Landesrichtlinie, enthält das ganze Vokabular und sagt nichts.
+    #
+    # Für diese drei Abschnitte gibt es im Korpus keine Entsprechung. Gar keine Fundstelle ist
+    # dort die richtige Antwort, und die Oberfläche sagt das inzwischen auch.
+    if bindung and not gebunden:
+        mit_belegen = False
+
+    # Stufe 2: Nur Richtlinien, deren festgelegte Werte zum Entwurf passen. Greift erst, wenn
+    # genug festgelegt ist — `passende_quellen` gibt sonst die leere Menge zurück, und die
+    # bedeutet „kein Abgleich möglich", nicht „keine passt". Beides zu verwechseln hieße, bei
+    # einem frischen Entwurf jede Fundstelle zu unterdrücken.
+    nur_quellen, bevorzugt, nur_ebenen, profiltreffer = such_eingrenzung(profil, foerderprofil)
+    vorbilder = ({**(vorbild.genannte_vorbilder(vorbildtext) if vorbildtext else {}),
+                  **vorbild.gewaehlte(vergleichsrichtlinie)}
+                 if abfrageart == "vorschlagen" else {})
+    vorbild_quellen = set(vorbilder) or None
+
+    # Stufe 3: je Zielfeld eine eigene Suche. Braucht den Kontext OHNE die Feldnamen — die
+    # setzt `belege_je_feld` selbst davor. Fehlt er, bleibt es bei der gemeinsamen Anfrage.
+    je_feld = (FELDBINDUNG if feldbindung is None else feldbindung) and suchkontext is not None
+
+    suchzaehler = {}
+    if mit_belegen and je_feld:
+        bloecke, metas = belege_je_feld(
+            felder, suchkontext, abschnitt_nr, uhr=uhr, zaehler=suchzaehler,
+            eu_ohne=eu_eingrenzung(foerderprofil),
+            nur_arten=nur_arten, ohne_dateien=ohne_dateien, nur_baustein=nur_baustein,
+            nur_quellen=nur_quellen, bevorzugte_quellen=bevorzugt, nur_ebenen=nur_ebenen,
+            vorbild_quellen=vorbild_quellen)
+    elif mit_belegen:
+        bloecke, metas = belege_holen(suchtext or eingabe, abschnitt_nr, top_k, uhr=uhr,
+                                      nur_arten=nur_arten, ohne_dateien=ohne_dateien,
+                                      zaehler=suchzaehler, nur_baustein=nur_baustein,
+                                      nur_quellen=nur_quellen, bevorzugte_quellen=bevorzugt,
+                                      nur_ebenen=nur_ebenen, vorbild_quellen=vorbild_quellen)
+    else:
+        bloecke, metas = [], []
+    return {"bloecke": bloecke, "metas": metas, "profiltreffer": profiltreffer,
+            "vorbilder": vorbilder, "zaehler": suchzaehler}
+
+
 def vorschlagen(abschnitt_nr, eingabe, felder, top_k=TOP_K, nur_landesrecht=True,
                 konsens=False, mit_belegen=True, abfrageart=None, ohne_dateien=None,
                 nachbarfelder=None, regelfall=False, entschieden=None, suchtext=None,
@@ -1340,58 +1411,15 @@ def vorschlagen(abschnitt_nr, eingabe, felder, top_k=TOP_K, nur_landesrecht=True
     rahmen_txt = _rahmen_text(bausteine)
     uhr["musterbausteine"] = round(time.monotonic() - t0, 1)
 
-    if abfrageart and abfrageart not in ABFRAGEARTEN:
-        raise ValueError(f"Unbekannte Abfrageart {abfrageart!r}, "
-                         f"bekannt sind {sorted(ABFRAGEARTEN)}")
-    nur_arten = ABFRAGEARTEN.get(abfrageart)
-
-    # Unsere Abschnittsnummer IST der Baustein — 0, 9 und 10 tragen keine Nummer und damit
-    # auch keine Entsprechung im Korpus; dort bleibt die Suche ungebunden.
-    bindung = ABSCHNITTSBINDUNG if abschnittsbindung is None else abschnittsbindung
-    gebunden = bindung and 1 <= (abschnitt_nr or 0) <= 8
-    nur_baustein = abschnitt_nr if gebunden else None
-
-    # Titel, Anlagen und Schlussformel (0, 9, 10) tragen in keiner Richtlinie eine Nummer.
-    # Ohne Baustein greift die Bindung nicht, und ohne sie gewinnt der Allerweltssatz: Zu
-    # „Weitere Inhalte" kam am 08.10.2026 zweimal derselbe Satz „Für die Bewilligung,
-    # Auszahlung und Abrechnung … gelten die VV zu § 44 LHO" — er steht fast wortgleich in
-    # jeder Landesrichtlinie, enthält das ganze Vokabular und sagt nichts.
-    #
-    # Für diese drei Abschnitte gibt es im Korpus keine Entsprechung. Gar keine Fundstelle ist
-    # dort die richtige Antwort, und die Oberfläche sagt das inzwischen auch.
-    if bindung and not gebunden:
-        mit_belegen = False
-
-    # Stufe 2: Nur Richtlinien, deren festgelegte Werte zum Entwurf passen. Greift erst, wenn
-    # genug festgelegt ist — `passende_quellen` gibt sonst die leere Menge zurück, und die
-    # bedeutet „kein Abgleich möglich", nicht „keine passt". Beides zu verwechseln hieße, bei
-    # einem frischen Entwurf jede Fundstelle zu unterdrücken.
-    nur_quellen, bevorzugt, nur_ebenen, profiltreffer = such_eingrenzung(profil, foerderprofil)
-    vorbilder = ({**(vorbild.genannte_vorbilder(vorbildtext) if vorbildtext else {}),
-                  **vorbild.gewaehlte(vergleichsrichtlinie)}
-                 if abfrageart == "vorschlagen" else {})
-    vorbild_quellen = set(vorbilder) or None
-
-    # Stufe 3: je Zielfeld eine eigene Suche. Braucht den Kontext OHNE die Feldnamen — die
-    # setzt `belege_je_feld` selbst davor. Fehlt er, bleibt es bei der gemeinsamen Anfrage.
-    je_feld = (FELDBINDUNG if feldbindung is None else feldbindung) and suchkontext is not None
-
-    suchzaehler = {}
-    if mit_belegen and je_feld:
-        bloecke, metas = belege_je_feld(
-            felder, suchkontext, abschnitt_nr, uhr=uhr, zaehler=suchzaehler,
-            eu_ohne=eu_eingrenzung(foerderprofil),
-            nur_arten=nur_arten, ohne_dateien=ohne_dateien, nur_baustein=nur_baustein,
-            nur_quellen=nur_quellen, bevorzugte_quellen=bevorzugt, nur_ebenen=nur_ebenen,
-            vorbild_quellen=vorbild_quellen)
-    elif mit_belegen:
-        bloecke, metas = belege_holen(suchtext or eingabe, abschnitt_nr, top_k, uhr=uhr,
-                                      nur_arten=nur_arten, ohne_dateien=ohne_dateien,
-                                      zaehler=suchzaehler, nur_baustein=nur_baustein,
-                                      nur_quellen=nur_quellen, bevorzugte_quellen=bevorzugt,
-                                      nur_ebenen=nur_ebenen, vorbild_quellen=vorbild_quellen)
-    else:
-        bloecke, metas = [], []
+    such = fundstellen_suchen(
+        abschnitt_nr, felder, eingabe, top_k=top_k, mit_belegen=mit_belegen,
+        abfrageart=abfrageart, ohne_dateien=ohne_dateien, suchtext=suchtext,
+        abschnittsbindung=abschnittsbindung, profil=profil, suchkontext=suchkontext,
+        feldbindung=feldbindung, foerderprofil=foerderprofil, vorbildtext=vorbildtext,
+        vergleichsrichtlinie=vergleichsrichtlinie, uhr=uhr)
+    bloecke, metas = such["bloecke"], such["metas"]
+    profiltreffer, vorbilder = such["profiltreffer"], such["vorbilder"]
+    suchzaehler = such["zaehler"]
     # Nach Zielfeld gruppiert, wenn je Feld gesucht wurde. Eine flache Liste zwänge das
     # Modell, für jedes Feld alle Stellen durchzugehen — und genau dabei greift es zur
     # erstbesten, die thematisch passt.
