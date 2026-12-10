@@ -1053,6 +1053,40 @@ describe("Empfängerkreis nicht in Voraussetzungen wiederholen (BF-12)", () => {
     expect(r.message).toContain("Regelfall");
   });
 
+  it("Formular: fällt der ganze Vorschlag eines Pflichtfelds weg, sagt der Hinweis, dass es leer bleibt (#10)", async () => {
+    dienst([voraus(WIEDER)]);
+    const d = await bisBaustein3();
+    const r = (await app.inject({ method: "POST", url: `/api/drafts/${d.id}/abschnitt/4/vorschlag` })).json();
+    expect(r.hinweis).toContain("Kein Vorschlag für „Zuwendungsvoraussetzungen“");
+    expect(r.hinweis).toContain("ist ein Pflichtfeld");
+    expect(r.hinweis).not.toMatch(/  /);
+  });
+
+  it("Gegenprobe: ein Feld ohne Pflicht wird nicht eingefordert (#10)", async () => {
+    dienst([{ feld: "selectionCriteria", label: "Auswahl- und Wertungskriterien", wert: WIEDER }]);
+    const d = await bisBaustein3();
+    const r = (await app.inject({ method: "POST", url: `/api/drafts/${d.id}/abschnitt/4/vorschlag` })).json();
+    expect(r.hinweis).toContain("Kein Vorschlag für „Auswahl- und Wertungskriterien“");
+    expect(r.hinweis).not.toContain("Pflichtfeld");
+  });
+
+  it("Chat: fällt der ganze Vorschlag weg, sagt die Antwort es ebenso (#10)", async () => {
+    dienst([voraus(WIEDER)]);
+    const d = await bisBaustein3();
+    const r = (await app.inject({ method: "POST", url: `/api/drafts/${d.id}/chat/messages`,
+      payload: { message: "Antragsberechtigt sind Imkervereine mit Sitz im Land." } })).json();
+    expect(r.message).toContain("Kein Vorschlag für „Zuwendungsvoraussetzungen“");
+    expect(r.message).not.toMatch(/  /);
+  });
+
+  it("Gegenprobe: bleibt ein Rest des Vorschlags, kein Hinweis auf ein leeres Feld (#10)", async () => {
+    dienst([voraus(`${WIEDER} ${ECHT}`)]);
+    const d = await bisBaustein3();
+    const r = (await app.inject({ method: "POST", url: `/api/drafts/${d.id}/abschnitt/4/vorschlag` })).json();
+    expect(r.hinweis).toContain("weggelassen");
+    expect(r.hinweis).not.toContain("Kein Vorschlag");
+  });
+
   it("Chat: ein aus der Angabe geschlossener Wert ohne Deckung heißt nicht Regelfall (#9)", async () => {
     // Der Deckungswächter nimmt eine Deckung, die den Wert nicht trägt; der Wert bleibt aus der
     // Angabe geschlossen. Die Meldung darf dann nicht behaupten, er stamme aus dem Regelfall.
