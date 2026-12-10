@@ -1053,6 +1053,18 @@ describe("Empfängerkreis nicht in Voraussetzungen wiederholen (BF-12)", () => {
     expect(r.message).toContain("Regelfall");
   });
 
+  it("Chat: ein aus der Angabe geschlossener Wert ohne Deckung heißt nicht Regelfall (#9)", async () => {
+    // Der Deckungswächter nimmt eine Deckung, die den Wert nicht trägt; der Wert bleibt aus der
+    // Angabe geschlossen. Die Meldung darf dann nicht behaupten, er stamme aus dem Regelfall.
+    dienst([{ ...voraus(ECHT), quelle: "eingabe", begruendung: "Aus Ihrer Angabe geschlossen." }]);
+    const d = await bisBaustein3();
+    await app.inject({ method: "POST", url: `/api/drafts/${d.id}/chat/messages`,
+      payload: { message: "Die Vereine müssen eingetragen sein." } });
+    const r = (await app.inject({ method: "POST", url: `/api/drafts/${d.id}/chat/messages`,
+      payload: {} })).json();
+    expect(r.message).not.toContain("Regelfall");
+  });
+
   it("Formular: ein gestrichener Stichpunkt ohne Punkt bekommt im Hinweis ein Satzende", async () => {
     dienst([voraus(`- Antragsteller sind Imkervereine mit Sitz im Land\n- ${ECHT}`)]);
     const d = await bisBaustein3();
