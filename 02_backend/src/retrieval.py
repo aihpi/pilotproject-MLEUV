@@ -148,8 +148,11 @@ def _gueltig_filter(nur_aktuell, nur_arten=None, ohne_dateien=None, nur_ebenen=N
         bedingungen.append(("must", models.FieldCondition(
             key="rechtsebene", match=models.MatchAny(any=list(nur_ebenen)))))
     if nur_baustein is not None:
-        bedingungen.append(("must", models.FieldCondition(
-            key="baustein", match=models.MatchValue(value=int(nur_baustein)))))
+        # Eine Zahl oder mehrere (Felder, die ihre Stellen auch in einem anderen Baustein finden).
+        treffer = (models.MatchAny(any=[int(b) for b in nur_baustein])
+                   if isinstance(nur_baustein, (list, tuple, set, frozenset))
+                   else models.MatchValue(value=int(nur_baustein)))
+        bedingungen.append(("must", models.FieldCondition(key="baustein", match=treffer)))
     if nur_quellen is not None:
         # Entweder eine der passenden Richtlinien ODER die Mustervorlage. Die Vorlage bleibt
         # immer zulässig: Sie ist kein Vergleichsfall, sondern der Satzrahmen, und ohne sie
@@ -200,7 +203,8 @@ def hybrid_search(query, top_k=TOP_K, rerank=True, nur_aktuell=NUR_AKTUELL, modu
 
     rerank: True/„rang" (ein Lauf, Rangfolge) | „konsens" (Mehrheitsentscheid) | False (aus).
     nur_arten: Dokumentarten, auf die eingeschränkt wird, z. B. ["richtlinie", "rahmenplan"].
-    nur_baustein: Nur Stellen aus diesem Baustein unserer Struktur (1 bis 8). Das Feld tragen
+    nur_baustein: Nur Stellen aus diesem Baustein unserer Struktur (1 bis 8), oder aus einem
+        von mehreren (Folge). Das Feld tragen
         nur Richtlinien und Muster, siehe `bausteine_schreiben.py`.
 
         Eine Regelung aus einem anderen Abschnitt hilft beim Ausfüllen nicht, so verwandt sie
