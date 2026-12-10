@@ -651,12 +651,45 @@ PROFILFELDER_SUCHE = frozenset({
 EU_FELDER = frozenset({"auditRights", "purposeBindingYears", "applicationType"})
 
 
+# Felder, deren Inhalt die Richtlinien auch in einem anderen Baustein regeln als das Formular:
+# Die tragenden Stellen zur Weiterleitung stehen meist unter 6, die Auswahlkriterien unter 7, die
+# ausgeschlossenen Gruppen und weitere Nebenbestimmungen unter 4. FREI hebt die Bindung auf, weil
+# die tragenden Stellen in Dokumenten ohne Baustein stehen (Erlasse, VV, Merkblätter). Der erste
+# Eintrag ist der Formularbaustein, nur zur Lesbarkeit; die Suche gewichtet nicht.
+# Gemessen am 10.12.2026 mit dieser Tabelle (#6): tragende Formular-Fundstellen 69 % → 75 %,
+# die übrigen Felder unverändert.
+FREI = "frei"
+FELD_BAUSTEINE = {
+    "forwarding": (3, 6),
+    "selectionCriteria": (4, 7),
+    "recipientExclusions": (3, 4),
+    "otherConditions": (6, 4),
+    "successCriteria": FREI,
+    "applicationType": FREI,
+}
+
+
+def _bausteine_je_feld(fid, args):
+    """Bausteinbindung nach FELD_BAUSTEINE. Nur eine gebundene Suche wird umgebunden."""
+    if args.get("nur_baustein") is None or fid not in FELD_BAUSTEINE:
+        return args
+    ziel = FELD_BAUSTEINE[fid]
+    if ziel is FREI:
+        args.pop("nur_baustein", None)
+    else:
+        args["nur_baustein"] = ziel
+    return args
+
+
 def _argumente_je_feld(feld, filter_args, eu_ohne):
-    """Suchargumente für EIN Feld. Über die Kennung, nicht die Beschriftung."""
-    if FILTERFELDER != "feld":
-        return filter_args
-    args = dict(filter_args)
+    """Suchargumente für EIN Feld. Über die Kennung, nicht die Beschriftung.
+
+    Immer eine Kopie: Die Felder eines Abschnitts teilen sich `filter_args`.
+    """
     fid = feld.get("id")
+    args = _bausteine_je_feld(fid, dict(filter_args))
+    if FILTERFELDER != "feld":
+        return args
     if fid not in PROFILFELDER_SUCHE:
         args.pop("nur_quellen", None)
         args.pop("bevorzugte_quellen", None)
