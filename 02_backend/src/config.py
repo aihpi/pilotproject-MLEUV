@@ -48,6 +48,9 @@ ROH_COLLECTION = os.getenv("ROH_COLLECTION", "mleuv_durchstich")
 # Höchstens so viele Treffer je Quelldokument in einer Suche, 0 = keine Grenze. Kleine Teile
 # einer Richtlinie verdrängen sonst andere Dokumente vom Rand der Trefferliste (#14).
 TREFFER_JE_DOKUMENT = int(os.getenv("TREFFER_JE_DOKUMENT", "0"))
+# Höchstens so lange warten alle Deckungsurteile eines Vorschlags zusammen (Sekunden). Danach
+# bleibt das Etikett, wie es war; der Node-Dienst bricht nach 180 s ab.
+RICHTER_FRIST = float(os.getenv("RICHTER_FRIST", "40"))
 
 _corpus = os.getenv("CORPUS_DIR", "data/Daten des MLEUV/09 Rechtsgrundlage Richtlinien MLEUV Land")
 CORPUS_DIR = _corpus if os.path.isabs(_corpus) else os.path.join(BASE, _corpus)

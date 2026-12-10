@@ -1263,7 +1263,8 @@ app.post("/api/drafts/:id/chat/messages", async (req): Promise<ChatReply> => {
     hinweis += gekuerzt.hinweis + vorbildHinweis(ergebnis.vorbilder);
     // Der Maßstab von oben, erst nach dem Kürzen: Fällt die einzige Deckung mit dem gestrichenen Satz weg, ist der
     // Rest nicht mehr aus den Angaben belegt, und die Meldung muss das sagen.
-    ausRegelfall = !neu && proposals.every((p) => !p.deckung);
+    // Wie die Herkunftsanzeige: ein Schluss aus der Angabe oder ein berechneter Wert ist kein Regelfall.
+    ausRegelfall = !neu && proposals.every((p) => !p.deckung && !p.schluss && !p.berechnet);
     // Offen bleibt, was die Stufe ausdrücklich erfragt. Für die übrigen Felder des
     // Abschnitts wird mitgesammelt, aber nicht gemahnt — sonst listet jede Antwort ein
     // Dutzend Felder auf, nach denen niemand gefragt hat.

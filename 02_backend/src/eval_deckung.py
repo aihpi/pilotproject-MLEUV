@@ -46,7 +46,9 @@ def lauf(faelle, felder_def, nur=None):
             fall["abschnitt_nr"], fall["eingabe"].strip(), felder,
             entschieden=[{"label": felder_def[i].get("label") or i, "wert": w}
                          for i, w in (fall.get("bestaetigt") or {}).items()] or None,
-            regelfall=bool(fall.get("regelfall")))
+            regelfall=bool(fall.get("regelfall")),
+            # Diese Messung fällt das Deckungsurteil selbst; der Wächter darf es nicht vorwegnehmen.
+            deckung_pruefen=False)
 
         for v in vorschlaege:
             if v.get("status") != "suggested":

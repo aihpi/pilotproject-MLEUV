@@ -220,7 +220,7 @@ def pruefen(pfad, mit_inhalt=False, felder_je_baustein=None):
             if not ziel:
                 continue
             vorschlaege, nachweis = richtlinie.vorschlag.vorschlagen(
-                nr, daten["text"][:6000], ziel)
+                nr, daten["text"][:6000], ziel, deckung_pruefen=False)
             felder[nr] = {"vorschlaege": vorschlaege,
                           "befunde": nachweis.get("befunde", [])}
     return {

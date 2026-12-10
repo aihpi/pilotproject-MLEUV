@@ -1010,33 +1010,42 @@ def _abstimmen(laeufe_daten, felder, laeufe, schwelle):
     return heraus, befunde
 
 
-def _deckungen_nachpruefen(vorschlaege, uhr=None):
-    """Stützt die angegebene Stelle den Wert wirklich? — NICHT im Einsatz, siehe unten.
+def _wert_klartext(wert, feld):
+    """Auswahlwerte als Beschriftung: Der Richter vergleicht Sprache, keine Kennungen.
 
-    Gebaut am 09.10.2026 gegen drei Fehler des Durchlaufs vom Vortag und am selben Tag wieder
-    ausgehängt, weil das bewertende Modell sie nicht findet. Vorgelegt wurden ihm zwei falsche
-    Deckungen und eine richtige; es urteilte dreimal „trägt". Bei der falschen Zielgruppe
-    („Tierärztinnen und Tierärzte" als Zuwendungsempfänger, Deckung „Gefördert wird die
-    Kastration … DURCH Tierärztinnen und Tierärzte") begründete es mit „die die Kastration
-    durchführen und gefördert werden" — die zweite Hälfte hat es selbst ergänzt. Auch mit
-    Abschnittsbezug im Feldnamen blieb es bei dreimal „trägt".
-
-    Steht hier, damit der Versuch nicht ein zweites Mal gemacht wird. Wer ihn wiederholt,
-    braucht zuerst ein strengeres Urteilsverfahren — ein anderes Modell oder einen Prompt, der
-    die Richtung einer Aussage prüft („durch X" ist nicht „an X").
-
-    Der Rest der Mechanik stimmt: Urteile nebenläufig, nur für Felder mit Deckung, Ausfall des
-    Modells lässt das Etikett unverändert. Wieder einhängen heißt: diesen Aufruf hinter
-    `_doppelte_werte_verwerfen` setzen.
+    „refund“ gegen „Auszahlung nach Abschluss gegen Nachweis“ ergäbe sonst ein falsches
+    „trägt nicht“. Was keine Option ist, bleibt, wie es ist.
     """
+    optionen = {o.get("value"): o.get("label") or o.get("value") for o in (feld or {}).get("options") or []}
+    if isinstance(wert, (list, tuple)):
+        return ", ".join(str(optionen.get(w, w)) for w in wert)
+    return str(optionen.get(wert, wert))
+
+
+def _deckungen_nachpruefen(vorschlaege, felder, uhr=None):
+    """Stützt die angegebene Stelle der Eingabe den Wert wirklich?
+
+    Ein zweites Modell urteilt über jede Deckung; was es nicht trägt, verliert das Etikett
+    „durch Ihre Angabe gedeckt“. Der Wert bleibt, die Oberfläche zeigt ihn dann als
+    geschlossen. Der Richter bekommt die Feldbeschreibung, weil die Frage nicht ist, ob die
+    Stelle wörtlich passt, sondern ob sie die Frage dieses Feldes beantwortet (ein
+    Empfängerkreis ist keine Voraussetzung). Ein Ausfall oder eine überschrittene Frist lässt
+    das Etikett, wie es war.
+    """
+    je_feld = {f["id"]: f for f in felder}
     betroffen = [v for v in vorschlaege if v.get("deckung")]
     if not betroffen:
         return []
     t0 = time.monotonic()
     urteile = deckung.mehrere_beurteilen(
-        [(v["label"], v["wert"], v["deckung"]) for v in betroffen])
+        [(v["label"] + (f" — {je_feld[v['feld']]['help']}"
+                        if (je_feld.get(v["feld"]) or {}).get("help") else ""),
+          _wert_klartext(v["wert"], je_feld.get(v["feld"])), v["deckung"]) for v in betroffen])
     if uhr is not None:
         uhr["deckung_pruefen"] = round(time.monotonic() - t0, 1)
+        # Die Summe entsteht vorher; der Wächter läuft danach und gehört hinein.
+        if "gesamt" in uhr:
+            uhr["gesamt"] = round(uhr["gesamt"] + uhr["deckung_pruefen"], 1)
 
     befunde = []
     for v, (urteil, warum, _) in zip(betroffen, urteile):
@@ -1394,8 +1403,13 @@ def vorschlagen(abschnitt_nr, eingabe, felder, top_k=TOP_K, nur_landesrecht=True
                 konsens=False, mit_belegen=True, abfrageart=None, ohne_dateien=None,
                 nachbarfelder=None, regelfall=False, entschieden=None, suchtext=None,
                 abschnittsbindung=None, profil=None, suchkontext=None, feldbindung=None,
-                foerderprofil=None, vorbildtext=None, vergleichsrichtlinie=None):
+                foerderprofil=None, vorbildtext=None, vergleichsrichtlinie=None,
+                deckung_pruefen=True):
     """Vorschläge je Zielfeld.
+
+    deckung_pruefen: Deckungen von einem zweiten Modell nachprüfen lassen. Aus für Messungen,
+        die dasselbe Urteil selbst fällen (`eval_deckung`, `eval_feld`), und für den Prüfmodus,
+        dessen „Eingabe“ der Entwurfstext ist, nicht eine Angabe der Bearbeiterin.
 
     felder: [{"id", "label", "kind", "options"?, "help"?}] — vom Aufrufer, siehe Modulkopf.
     konsens: den Vorschlag mehrfach holen und abstimmen, siehe `_abstimmen`. Dreifache
@@ -1609,6 +1623,8 @@ def vorschlagen(abschnitt_nr, eingabe, felder, top_k=TOP_K, nur_landesrecht=True
         })
 
     befunde += _doppelte_werte_verwerfen(vorschlaege)
+    if deckung_pruefen:
+        befunde += _deckungen_nachpruefen(vorschlaege, felder, uhr)
 
     fehlend = [f["id"] for f in felder if f["id"] not in {v["feld"] for v in vorschlaege}]
     if fehlend:
