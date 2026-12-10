@@ -882,11 +882,23 @@ function empfaengerKuerzen(
   for (const p of proposals) {
     const r = empfaengerWiederholungKuerzen(p, d);
     if (r.proposal) bleibt.push(r.proposal);
-    if (r.entfernt.length)
-      teile.push(`Aus „${p.label}“ weggelassen, weil schon in Baustein 3 geregelt: ` +
-        r.entfernt.map((s) => `„${s}“`).join(" ") +
-        // Stichpunkte enden oft ohne Punkt; der Hinweis braucht trotzdem ein Satzende.
-        (/[.!?;:]$/.test(r.entfernt.at(-1)!) ? "" : "."));
+    if (!r.entfernt.length) continue;
+    const zitate = r.entfernt.map((s) => `„${s}“`).join(" ") +
+      // Stichpunkte enden oft ohne Punkt; der Hinweis braucht trotzdem ein Satzende.
+      (/[.!?;:]$/.test(r.entfernt.at(-1)!) ? "" : ".");
+    if (r.proposal) {
+      teile.push(`Aus „${p.label}“ weggelassen, weil schon in Baustein 3 geregelt: ${zitate}`);
+      continue;
+    }
+    // Fällt der ganze Vorschlag weg, meldet ein leeres Pflichtfeld zugleich „muss ausgefüllt
+    // werden“; ohne den Zusatz lesen sich beide Meldungen als Widerspruch. Der Satz spricht über
+    // den Vorschlag, nicht über das Feld: Es kann schon Getipptes enthalten. Nur ein Pflichtfeld
+    // wird eingefordert; ein Feld wie die Auswahlkriterien darf leer bleiben.
+    const pflicht = sections.find((s) => s.id === p.sectionId)?.fields
+      .find((f) => f.id === p.fieldId)?.required;
+    teile.push(`Kein Vorschlag für „${p.label}“. Er nannte nur den Empfängerkreis aus ` +
+      `Baustein 3: ${zitate}` +
+      (pflicht ? ` „${p.label}“ ist ein Pflichtfeld; bitte ergänzen Sie es ohne den Empfängerkreis.` : ""));
   }
   // Die gestrichenen Sätze enden selbst mit Punkt; ein weiterer dahinter wäre doppelt.
   return { proposals: bleibt, hinweis: teile.length ? ` ${teile.join(" ")}` : "" };
