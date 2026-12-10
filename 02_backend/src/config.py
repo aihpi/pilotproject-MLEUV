@@ -39,7 +39,15 @@ EMBEDDING_MODEL = _model(os.getenv("EMBEDDING_MODEL") or os.getenv("OPENAI_EMBED
 LLM_TIMEOUT = float(os.getenv("LLM_TIMEOUT", "120"))
 
 QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
-COLLECTION = os.getenv("COLLECTION", "mleuv_durchstich")
+COLLECTION = os.getenv("COLLECTION", "mleuv_gliederung")
+# Rohindex aus docling: Ziel von `ingest.py` und `adressen_schreiben.py`, Quelle von
+# `neu_schneiden.py`. Getrennt von COLLECTION, weil das Werkzeug den daraus geschnittenen Index
+# liest (#14); `ingest.py` löscht sein Ziel bei RECREATE, und das darf nie der Index des
+# Werkzeugs sein.
+ROH_COLLECTION = os.getenv("ROH_COLLECTION", "mleuv_durchstich")
+# Höchstens so viele Treffer je Quelldokument in einer Suche, 0 = keine Grenze. Kleine Teile
+# einer Richtlinie verdrängen sonst andere Dokumente vom Rand der Trefferliste (#14).
+TREFFER_JE_DOKUMENT = int(os.getenv("TREFFER_JE_DOKUMENT", "0"))
 
 _corpus = os.getenv("CORPUS_DIR", "data/Daten des MLEUV/09 Rechtsgrundlage Richtlinien MLEUV Land")
 CORPUS_DIR = _corpus if os.path.isabs(_corpus) else os.path.join(BASE, _corpus)

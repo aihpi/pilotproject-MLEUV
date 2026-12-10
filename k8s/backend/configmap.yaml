@@ -16,7 +16,10 @@ data:
   JUDGE_FALLBACKS: "gemma-4-31b,ministral-3-14b,gpt-oss-120b"
 
   QDRANT_URL: "http://mleuv-qdrant:6333"
-  COLLECTION: "mleuv_durchstich"
+  # Index of the tool, cut by outline numbers (neu_schneiden.py); uploaded as a snapshot.
+  # ROH_COLLECTION is the docling index that ingest.py writes; it is never the tool's index.
+  COLLECTION: "mleuv_gliederung"
+  ROH_COLLECTION: "mleuv_durchstich"
 
   # Relative to 02_backend, where the image links data/ to the volume at /data. So the corpus
   # goes to /data/Daten des MLEUV on the volume, the same layout as locally.
@@ -30,7 +33,9 @@ data:
   MAX_DOCS: "200"
 
   # The code defaults to true, which drops the whole index at the start of every ingest run.
-  # Set explicitly here so a run in the pod never does that by accident. For a fresh index:
+  # Set explicitly here so a run in the pod never does that by accident. ingest.py writes to
+  # ROH_COLLECTION; afterwards run neu_schneiden.py into a new name and switch COLLECTION.
+  # For a fresh raw index:
   #   kubectl exec -n mleuv deploy/mleuv-backend -- env RECREATE=true python src/ingest.py
   RECREATE: "false"
   NUR_AKTUELL: "true"

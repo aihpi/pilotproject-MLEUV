@@ -122,7 +122,8 @@ def aehnliche_richtlinien(thema, foerderprofil=None, anzahl=3):
         return []
     reg = adressierung.register()
     eu = profilfilter.eu_quellen() if foerderprofil and not foerderprofil.get("gak") else set()
-    treffer = hybrid_search(thema, top_k=20, rerank=False, nur_arten=["richtlinie"])
+    # Ohne Begrenzung je Dokument: Die Punkte unten zählen selbst bis STUECKE_JE_RICHTLINIE.
+    treffer = hybrid_search(thema, top_k=20, rerank=False, nur_arten=["richtlinie"], je_dokument=0)
     je, zaehler = {}, {}
     for rang, p in enumerate(treffer):
         q = (p.payload or {}).get("quelle")
