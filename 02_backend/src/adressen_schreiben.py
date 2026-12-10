@@ -12,7 +12,7 @@ from collections import defaultdict
 from qdrant_client import QdrantClient, models
 
 from adressierung import register, adressen
-from config import QDRANT_URL, COLLECTION
+from config import QDRANT_URL, ROH_COLLECTION
 
 
 def alle_punkte(client, collection):
@@ -36,7 +36,7 @@ def main():
         return
 
     client = QdrantClient(url=QDRANT_URL)
-    punkte = alle_punkte(client, COLLECTION)
+    punkte = alle_punkte(client, ROH_COLLECTION)
     print(f"{len(punkte)} Chunks im Index, {len(reg)} Dokumente im Register.")
 
     nach_datei = defaultdict(list)
@@ -76,7 +76,7 @@ def main():
                 if f.get("nummer_quelle") == "vererbt":
                     vererbt += 1
             if not args.probe:
-                client.set_payload(collection_name=COLLECTION, payload=f, points=[pt.id])
+                client.set_payload(collection_name=ROH_COLLECTION, payload=f, points=[pt.id])
 
     n = len(punkte)
     print(f"\n{'(Probe) ' if args.probe else ''}Adresse gesetzt: {gesamt} von {n} Chunks ({100*gesamt//max(n,1)} %)")

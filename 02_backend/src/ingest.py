@@ -23,7 +23,7 @@ from transformers import AutoTokenizer
 
 from llm import embed
 from sparse import sparse_many
-from config import (QDRANT_URL, COLLECTION, CORPUS_DIR, MAX_DOCS, OCR_ENABLED,
+from config import (QDRANT_URL, ROH_COLLECTION, CORPUS_DIR, MAX_DOCS, OCR_ENABLED,
                     CHUNK_TOKENIZER, EMBED_BATCH, RECREATE, CORPUS_PREFIXES, NUR_REGISTRIERT,
                     TEXTLAYER_MIN_ZEICHEN, TEXTLAYER_ANTEIL, PARENT_MAX_CHARS,
                     veraltete_dokumente)
@@ -203,6 +203,18 @@ def pages_of(chunk):
     return sorted(pages)
 
 
+def roh_pruefen():
+    """Abbrechen, wenn der Rohindex zugleich der Index des Werkzeugs ist.
+
+    RECREATE löscht das Ziel. Zeigen beide Namen auf dieselbe Sammlung (alte `.env` ohne
+    ROH_COLLECTION), wäre das der Index, aus dem das Werkzeug liest.
+    """
+    import config
+    if config.ROH_COLLECTION == config.COLLECTION:
+        raise SystemExit(f"ROH_COLLECTION und COLLECTION sind beide {config.COLLECTION!r}. "
+                         "In .env COLLECTION auf den geschnittenen Index setzen (siehe .env.example).")
+
+
 def main():
     docs = find_docs(CORPUS_DIR, MAX_DOCS)
     if not docs:
@@ -217,12 +229,13 @@ def main():
     if abgeloest:
         print(f"Als veraltet geführt: {', '.join(sorted(abgeloest))}")
 
+    roh_pruefen()
     dim = len(embed_batch(["probe"])[0])
-    if RECREATE and client.collection_exists(COLLECTION):
-        client.delete_collection(COLLECTION)
-    if not client.collection_exists(COLLECTION):
+    if RECREATE and client.collection_exists(ROH_COLLECTION):
+        client.delete_collection(ROH_COLLECTION)
+    if not client.collection_exists(ROH_COLLECTION):
         client.create_collection(
-            COLLECTION,
+            ROH_COLLECTION,
             vectors_config={"dense": models.VectorParams(size=dim, distance=models.Distance.COSINE)},
             sparse_vectors_config={"bm25": models.SparseVectorParams(modifier=models.Modifier.IDF)},
         )
@@ -302,11 +315,11 @@ def main():
                 },
             ))
         for i in range(0, len(points), 128):  # Qdrant-Payload-Limit 32 MB
-            client.upsert(collection_name=COLLECTION, points=points[i:i + 128])
+            client.upsert(collection_name=ROH_COLLECTION, points=points[i:i + 128])
         total += len(points)
         print(f"  {name}: {len(points)} Chunks (Ebene {ebene})")
 
-    print(f"Fertig: {total} Chunks in '{COLLECTION}' (Dimension {dim}, dense+BM25).")
+    print(f"Fertig: {total} Chunks in '{ROH_COLLECTION}' (Dimension {dim}, dense+BM25).")
 
 
 if __name__ == "__main__":

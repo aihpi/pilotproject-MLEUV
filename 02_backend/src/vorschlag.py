@@ -723,7 +723,10 @@ def belege_je_feld(felder, kontext, abschnitt_nr, uhr=None, zaehler=None, eu_ohn
     if schluessel:
         with ThreadPoolExecutor(max_workers=min(len(schluessel), 6)) as pool:
             roh = list(pool.map(
+                # Ohne Begrenzung je Dokument: Sie wirkte nur je Teilsuche, nicht auf die
+                # zusammengeführte Liste, und das Formular ist ohne sie gemessen (#14).
                 lambda s: hybrid_search(auftraege[s][0], top_k=TREFFER_JE_FELD, rerank=False,
+                                        je_dokument=0,
                                         **auftraege[s][1]),
                 schluessel))
     else:

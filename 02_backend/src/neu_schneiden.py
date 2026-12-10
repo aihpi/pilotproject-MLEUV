@@ -12,8 +12,8 @@ Stunden, der Text ist schon extrahiert und gesäubert. Neu entstehen nur Schnitt
 Vektoren. Die Quellsammlung wird nicht verändert.
 
     python src/neu_schneiden.py --probe                      # nur zählen
-    python src/neu_schneiden.py --ziel mleuv_gliederung      # bauen
-    COLLECTION=mleuv_gliederung python src/bausteine_schreiben.py
+    python src/neu_schneiden.py --ziel mleuv_gliederung_<Datum>   # bauen, immer unter neuem Namen
+    COLLECTION=mleuv_gliederung_<Datum> python src/bausteine_schreiben.py
 """
 import argparse
 import re
@@ -21,6 +21,7 @@ import uuid
 from collections import Counter, defaultdict
 
 import adressierung
+from config import ROH_COLLECTION as QUELLE_VORGABE
 
 # Gliederungsnummer als eigene Zeile, wie docling Aufzählungen ausgibt: „- 5.2 Finanzierungsart“.
 # Höchstens zwei Ziffern je Stufe und keine Ziffer danach: „31.12.2025“, „2.500“ und „2023“
@@ -248,16 +249,19 @@ def _alle(client, sammlung):
 
 def main():
     from qdrant_client import QdrantClient, models
-    from config import QDRANT_URL, EMBED_BATCH, PARENT_MAX_CHARS, COLLECTION
+    from config import QDRANT_URL, EMBED_BATCH, PARENT_MAX_CHARS
 
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--quelle", default="mleuv_durchstich")
-    p.add_argument("--ziel", default="mleuv_gliederung")
+    p.add_argument("--quelle", default=QUELLE_VORGABE)
+    p.add_argument("--ziel",
+                   help="neuer Name, z. B. mleuv_gliederung_<Datum>; danach COLLECTION umstellen")
     p.add_argument("--probe", action="store_true", help="nur zählen, nichts schreiben")
     p.add_argument("--weiter", action="store_true", help="Dokumente überspringen, die im Ziel schon liegen")
     a = p.parse_args()
-    # Auch die Sammlung, die das Werkzeug gerade liest, nie beschreiben.
-    if a.ziel in (a.quelle, COLLECTION, "mleuv_durchstich", "mleuv_neu"):
+    if not a.probe and not a.ziel:
+        p.error("--ziel fehlt (zum Bauen immer ein neuer Name)")
+    # Die Quelle nie. Eine vorhandene Sammlung, auch die des Werkzeugs, nur mit --weiter (unten).
+    if a.ziel in (a.quelle, "mleuv_durchstich", "mleuv_neu"):
         raise SystemExit(f"Ziel {a.ziel!r} ist geschützt; die Quelle wird nur gelesen.")
 
     client = QdrantClient(url=QDRANT_URL)

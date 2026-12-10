@@ -48,19 +48,30 @@ Ohne Registereintrag wird das Dokument nicht richtig eingeordnet.
 
 ## 3. Suchindex neu aufbauen
 
-Diese Befehle der Reihe nach ausführen. Jeder muss ohne Fehlermeldung enden.
+Diese Befehle der Reihe nach ausführen. Jeder muss ohne Fehlermeldung enden. `<INDEX>` durch
+einen neuen Namen ersetzen, etwa `mleuv_gliederung_2027-01-15`.
 
 ```bash
 cd 02_backend
 uv sync
 RECREATE=true NUR_REGISTRIERT=true CORPUS_PREFIXES=01,03,04,05,06,07,08,09,10,11 uv run python src/ingest.py
 uv run python src/adressen_schreiben.py
-uv run python src/bausteine_schreiben.py
-uv run python src/korpusprofile.py --mit-modell
-uv run python src/verweise_schreiben.py
+uv run python src/neu_schneiden.py --ziel <INDEX>
+COLLECTION=<INDEX> uv run python src/bausteine_schreiben.py
+COLLECTION=<INDEX> uv run python src/korpusprofile.py --mit-modell
+COLLECTION=<INDEX> uv run python src/verweise_schreiben.py
 ```
 
-- `RECREATE=true` löscht den alten Index und baut ihn ganz neu. Nur so verschwinden die Stellen
+Danach in `02_backend/.env` `COLLECTION=<INDEX>` eintragen. Erst dann sucht das Werkzeug im neuen
+Index.
+
+- Es gibt zwei Indexe: den Rohindex `mleuv_durchstich` (eingelesen, nach Länge geschnitten) und
+  den Index des Werkzeugs, der daraus nach Gliederungsnummern geschnitten wird. `ingest.py` und
+  `adressen_schreiben.py` schreiben immer in den Rohindex, nie in den des Werkzeugs.
+- Der neue Index entsteht immer unter einem neuen Namen. Der bisherige bleibt, bis `.env`
+  umgestellt ist; zurück geht es über dieselbe Zeile.
+
+- `RECREATE=true` löscht den Rohindex und baut ihn ganz neu. Nur so verschwinden die Stellen
   der alten Fassung.
 - `CORPUS_PREFIXES` nennt die Ordner, die eingelesen werden, wie auf dem Cluster. Ohne diese
   Angabe gilt die lokale `.env`, und dort kann ein Ordner fehlen.
@@ -80,7 +91,7 @@ Entwicklungsteam fragen.
 | Befehl | Muss zeigen |
 |---|---|
 | `uv run python src/adressen_schreiben.py --probe` | **keine** Zeile „NICHT im Register“ |
-| `uv run python src/bausteine_schreiben.py --probe` | Baustein 1 bis 8, jeweils mit einer Zahl größer als 0 |
+| `COLLECTION=<INDEX> uv run python src/bausteine_schreiben.py --probe` | Baustein 1 bis 8, jeweils mit einer Zahl größer als 0 |
 | `uv run pytest -q` | am Ende `passed`, kein `failed` |
 | `uv run python src/repo_scan.py` | „Dateinamen aus den Ordnern 05–07: keine“ und „Wortlaut aus den lokalen Dateien: keiner“ |
 
@@ -88,10 +99,10 @@ Dann zählen, ob die neue Fassung im Index liegt und die alte nicht mehr. `<NEU>
 durch die Dateinamen ersetzen:
 
 ```bash
-curl -s -X POST localhost:6333/collections/mleuv_durchstich/points/count \
+curl -s -X POST localhost:6333/collections/<INDEX>/points/count \
   -H 'Content-Type: application/json' \
   -d '{"exact":true,"filter":{"must":[{"key":"quelle","match":{"value":"<NEU>"}}]}}'
-curl -s -X POST localhost:6333/collections/mleuv_durchstich/points/count \
+curl -s -X POST localhost:6333/collections/<INDEX>/points/count \
   -H 'Content-Type: application/json' \
   -d '{"exact":true,"filter":{"must":[{"key":"quelle","match":{"value":"<ALT>"}}]}}'
 ```

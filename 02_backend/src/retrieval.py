@@ -177,9 +177,25 @@ def bevorzugen(punkte, quellen):
                                                or (p.payload or {}).get("art") == "muster") else 1)
 
 
+_VORGABE = object()
+
+
+def je_dokument_begrenzen(punkte, n):
+    """Höchstens n Punkte je Quelldokument, Reihenfolge sonst unverändert. 0/None: alle."""
+    if not n:
+        return punkte
+    zaehler, raus = Counter(), []
+    for pt in punkte:
+        q = (pt.payload or {}).get("quelle")
+        if zaehler[q] < n:
+            zaehler[q] += 1
+            raus.append(pt)
+    return raus
+
+
 def hybrid_search(query, top_k=TOP_K, rerank=True, nur_aktuell=NUR_AKTUELL, modus="hybrid",
                   nur_arten=None, ohne_dateien=None, nur_ebenen=None, nur_baustein=None,
-                  nur_quellen=None, bevorzugte_quellen=None):
+                  nur_quellen=None, bevorzugte_quellen=None, je_dokument=_VORGABE):
     """modus: hybrid (dense+BM25 via RRF) | dense | bm25 — die Einzelmodi dienen dem Vergleich in der Eval.
 
     rerank: True/„rang" (ein Lauf, Rangfolge) | „konsens" (Mehrheitsentscheid) | False (aus).
@@ -230,6 +246,11 @@ def hybrid_search(query, top_k=TOP_K, rerank=True, nur_aktuell=NUR_AKTUELL, modu
             limit=cand,
             with_payload=True,
         ).points
+    # Nach der Fusion und vor Reranking und Schnitt, damit nachrückende Dokumente die frei
+    # gewordenen Plätze bekommen. Die Vorgabe erst hier lesen, nicht in der Signatur.
+    import config
+    res = je_dokument_begrenzen(res, config.TREFFER_JE_DOKUMENT if je_dokument is _VORGABE
+                                else je_dokument)
     if res and rerank == "konsens":  # vor dem Rang-Zweig: der String ist ebenfalls wahr
         return bevorzugen(_llm_konsens(query, res, top_k), bevorzugte_quellen)
     if res and rerank:
