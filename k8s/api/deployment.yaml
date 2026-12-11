@@ -22,7 +22,7 @@ spec:
     spec:
       containers:
         - name: api
-          image: ghcr.io/aihpi/pilotproject-mleuv/api:sha-a24f05f
+          image: ghcr.io/aihpi/pilotproject-mleuv/api:sha-7a99ec0
           ports:
             - containerPort: 4317
           env:

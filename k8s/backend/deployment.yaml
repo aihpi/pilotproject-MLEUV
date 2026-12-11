@@ -21,7 +21,7 @@ spec:
     spec:
       containers:
         - name: backend
-          image: ghcr.io/aihpi/pilotproject-mleuv/backend:sha-a24f05f
+          image: ghcr.io/aihpi/pilotproject-mleuv/backend:sha-7a99ec0
           ports:
             - containerPort: 8000
           envFrom:
