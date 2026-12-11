@@ -18,6 +18,7 @@ Satzfilter an, der über mehrere Stapel geht.
 import os
 import sys
 import tempfile
+import re
 import threading
 import traceback
 from typing import Literal
@@ -409,20 +410,63 @@ def dokument(datei: str):
 
     art = "application/pdf" if pfad.lower().endswith(".pdf") else "application/octet-stream"
     # inline, nicht als Download: der Zweck ist das Aufschlagen an der richtigen Seite.
-    # Header sind Latin-1; ein Umlaut im Namen ergäbe sonst Bytes, die kein UTF-8 sind, und ein
-    # Zeichen außerhalb von Latin-1 einen Fehler. Darum ASCII-Name plus RFC-5987-Form.
-    ascii_name = "".join(c if 32 <= ord(c) < 127 and c not in '"\\' else "-" for c in datei)
-    kopf = f"inline; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(datei, safe='')}"
     if pfad.lower().endswith(".docx"):
         # Word zeigt kein Browser im iframe an, er lüde die Datei herunter. Als HTML bleibt
         # die Fundstelle im Seitenbereich lesbar; Layout und Seiten gehen dabei verloren.
         try:
-            html = _word_konverter().convert(pfad).document.export_to_html()
+            html = word_als_html(pfad)
+        except HTTPException:
+            raise
         except Exception as e:
             raise HTTPException(status_code=500, detail=(
                 f"Word-Datei ließ sich nicht umwandeln: {type(e).__name__}.")) from e
-        return HTMLResponse(html, headers={"Content-Disposition": kopf, **HTML_SCHUTZ})
-    return FileResponse(pfad, media_type=art, headers={"Content-Disposition": kopf})
+        # Gespeichert wird, was ankommt: HTML. Unter dem Namen .docx öffnete Word es nicht.
+        name = re.sub(r"(?i)\.docx$", ".html", datei)
+        return HTMLResponse(html, headers={"Content-Disposition": _inline(name), **HTML_SCHUTZ})
+    return FileResponse(pfad, media_type=art, headers={"Content-Disposition": _inline(datei)})
+
+
+def _inline(name):
+    """Content-Disposition inline. Header sind Latin-1; ein Umlaut im Namen ergäbe sonst Bytes,
+    die kein UTF-8 sind, und ein Zeichen außerhalb von Latin-1 einen Fehler. Darum ASCII-Name
+    plus RFC-5987-Form."""
+    ascii_name = "".join(c if 32 <= ord(c) < 127 and c not in '"\\' else "-" for c in name)
+    return f"inline; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name, safe='')}"
+
+
+_HTTP = re.compile(r"^https?://", re.IGNORECASE)
+
+
+def word_als_html(pfad):
+    """Word-Datei als HTML, Links als Text.
+
+    Ein Link lud sein Ziel im iframe der Vorschau. Entfernt wird er im Dokument vor dem
+    Serialisieren, nicht im fertigen HTML: docling setzt die Adresse ungeschützt ins Attribut,
+    und ein Muster auf dem HTML scheiterte an Anführungszeichen, verschachtelten Tags und
+    Schreibweisen wie „ JAVASCRIPT:“. Als Text wird alles maskiert. Eine http(s)-Adresse bleibt
+    lesbar in Klammern; alles andere fällt weg.
+
+    Die Umwandlung läuft unter einer Sperre, weil offen ist, ob `convert` nebenläufig sicher
+    ist. Gemessen am 11.12.2026 an den 34 Word-Dateien des Bestands: Median 0,2 s, höchstens
+    9 s. Wer länger als WORD_WARTEN wartet, bekommt eine Meldung statt eines Zeitablaufs im
+    Node-Dienst (30 s), und eine hängende Datei blockiert die übrigen nicht auf Dauer.
+    """
+    if not _umwandeln_sperre.acquire(timeout=WORD_WARTEN):
+        raise HTTPException(status_code=503, detail=(
+            "Eine andere Word-Datei wird gerade umgewandelt. Bitte gleich noch einmal öffnen."))
+    try:
+        doc = _word_konverter().convert(pfad).document
+    finally:
+        _umwandeln_sperre.release()
+    for element, _ in doc.iterate_items():
+        ziel = getattr(element, "hyperlink", None)
+        if ziel is None:
+            continue
+        adresse = str(ziel).strip()
+        if _HTTP.match(adresse):
+            element.text = f"{element.text} ({adresse})"
+        element.hyperlink = None
+    return doc.export_to_html()
 
 
 # Das HTML läuft im iframe auf demselben Ursprung wie die Anwendung. docling setzt Formeln als
@@ -437,6 +481,8 @@ HTML_SCHUTZ = {
 
 _word = None
 _word_sperre = threading.Lock()
+_umwandeln_sperre = threading.Lock()
+WORD_WARTEN = 20
 
 
 def _word_konverter():

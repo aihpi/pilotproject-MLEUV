@@ -113,9 +113,14 @@ Erwartet: beim neuen Namen `"count":` **größer als 0**, beim alten `"count":0`
 
 Das macht das Entwicklungsteam. Bitte schicken:
 
+- die neue Datei selbst,
 - den alten und den neuen Dateinamen,
 - die geänderten Zeilen aus Schritt 2,
 - die Ausgaben aus Schritt 4.
 
 Das Team bringt die Registeränderung per Pull Request ins Repo und die neue Datei sowie den Index
 aufs Cluster.
+
+Ein ganz neues Dokument, das noch nicht im Bestand ist, geht immer an das Entwicklungsteam. Es
+braucht einen eigenen Eintrag im Register und kommt nur über das Team in die Testumgebung auf dem
+Cluster.
