@@ -234,7 +234,10 @@ app.get("/api/dokument/:datei", async (req, reply) => {
   try {
     inhalt = Buffer.from(await res.arrayBuffer());
   } catch (e) {
-    return abbruch(e);
+    // Der Dienst war erreichbar; abgebrochen ist die Übertragung. Eine Zeitgrenze bleibt 504.
+    return (e as Error)?.name === "TimeoutError"
+      ? fehler(504, `${vorn} Der Vorschlagsdienst hat nicht rechtzeitig geantwortet.`)
+      : fehler(502, `${vorn} Die Übertragung brach ab.`);
   }
   const art = res.headers.get("content-type") ?? "application/octet-stream";
   // Word-Dateien kommen als HTML und laufen im iframe auf dem Ursprung der Anwendung. Die
@@ -245,9 +248,11 @@ app.get("/api/dokument/:datei", async (req, reply) => {
       .header("content-security-policy", HTML_SCHUTZ)
       .header("x-content-type-options", "nosniff");
   }
+  // Gespeichert wird, was ankommt: Eine als HTML gelieferte Word-Datei heißt .html.
+  const name = art.startsWith("text/html") ? datei.replace(/\.docx$/i, ".html") : datei;
   return reply
     .header("content-type", art)
-    .header("content-disposition", contentDisposition(datei, "inline"))
+    .header("content-disposition", contentDisposition(name, "inline"))
     .send(inhalt);
 });
 const HTML_SCHUTZ =
@@ -882,11 +887,23 @@ function empfaengerKuerzen(
   for (const p of proposals) {
     const r = empfaengerWiederholungKuerzen(p, d);
     if (r.proposal) bleibt.push(r.proposal);
-    if (r.entfernt.length)
-      teile.push(`Aus „${p.label}“ weggelassen, weil schon in Baustein 3 geregelt: ` +
-        r.entfernt.map((s) => `„${s}“`).join(" ") +
-        // Stichpunkte enden oft ohne Punkt; der Hinweis braucht trotzdem ein Satzende.
-        (/[.!?;:]$/.test(r.entfernt.at(-1)!) ? "" : "."));
+    if (!r.entfernt.length) continue;
+    const zitate = r.entfernt.map((s) => `„${s}“`).join(" ") +
+      // Stichpunkte enden oft ohne Punkt; der Hinweis braucht trotzdem ein Satzende.
+      (/[.!?;:]$/.test(r.entfernt.at(-1)!) ? "" : ".");
+    if (r.proposal) {
+      teile.push(`Aus „${p.label}“ weggelassen, weil schon in Baustein 3 geregelt: ${zitate}`);
+      continue;
+    }
+    // Fällt der ganze Vorschlag weg, meldet ein leeres Pflichtfeld zugleich „muss ausgefüllt
+    // werden“; ohne den Zusatz lesen sich beide Meldungen als Widerspruch. Der Satz spricht über
+    // den Vorschlag, nicht über das Feld: Es kann schon Getipptes enthalten. Nur ein Pflichtfeld
+    // wird eingefordert; ein Feld wie die Auswahlkriterien darf leer bleiben.
+    const pflicht = sections.find((s) => s.id === p.sectionId)?.fields
+      .find((f) => f.id === p.fieldId)?.required;
+    teile.push(`Kein Vorschlag für „${p.label}“. Er nannte nur den Empfängerkreis aus ` +
+      `Baustein 3: ${zitate}` +
+      (pflicht ? ` „${p.label}“ ist ein Pflichtfeld; bitte ergänzen Sie es ohne den Empfängerkreis.` : ""));
   }
   // Die gestrichenen Sätze enden selbst mit Punkt; ein weiterer dahinter wäre doppelt.
   return { proposals: bleibt, hinweis: teile.length ? ` ${teile.join(" ")}` : "" };
@@ -1263,7 +1280,8 @@ app.post("/api/drafts/:id/chat/messages", async (req): Promise<ChatReply> => {
     hinweis += gekuerzt.hinweis + vorbildHinweis(ergebnis.vorbilder);
     // Der Maßstab von oben, erst nach dem Kürzen: Fällt die einzige Deckung mit dem gestrichenen Satz weg, ist der
     // Rest nicht mehr aus den Angaben belegt, und die Meldung muss das sagen.
-    ausRegelfall = !neu && proposals.every((p) => !p.deckung);
+    // Wie die Herkunftsanzeige: ein Schluss aus der Angabe oder ein berechneter Wert ist kein Regelfall.
+    ausRegelfall = !neu && proposals.every((p) => !p.deckung && !p.schluss && !p.berechnet);
     // Offen bleibt, was die Stufe ausdrücklich erfragt. Für die übrigen Felder des
     // Abschnitts wird mitgesammelt, aber nicht gemahnt — sonst listet jede Antwort ein
     // Dutzend Felder auf, nach denen niemand gefragt hat.

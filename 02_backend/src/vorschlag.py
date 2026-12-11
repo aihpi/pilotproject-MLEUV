@@ -651,12 +651,45 @@ PROFILFELDER_SUCHE = frozenset({
 EU_FELDER = frozenset({"auditRights", "purposeBindingYears", "applicationType"})
 
 
+# Felder, deren Inhalt die Richtlinien auch in einem anderen Baustein regeln als das Formular:
+# Die tragenden Stellen zur Weiterleitung stehen meist unter 6, die Auswahlkriterien unter 7, die
+# ausgeschlossenen Gruppen und weitere Nebenbestimmungen unter 4. FREI hebt die Bindung auf, weil
+# die tragenden Stellen in Dokumenten ohne Baustein stehen (Erlasse, VV, Merkblätter). Der erste
+# Eintrag ist der Formularbaustein, nur zur Lesbarkeit; die Suche gewichtet nicht.
+# Gemessen am 10.12.2026 mit dieser Tabelle (#6): tragende Formular-Fundstellen 69 % → 75 %,
+# die übrigen Felder unverändert.
+FREI = "frei"
+FELD_BAUSTEINE = {
+    "forwarding": (3, 6),
+    "selectionCriteria": (4, 7),
+    "recipientExclusions": (3, 4),
+    "otherConditions": (6, 4),
+    "successCriteria": FREI,
+    "applicationType": FREI,
+}
+
+
+def _bausteine_je_feld(fid, args):
+    """Bausteinbindung nach FELD_BAUSTEINE. Nur eine gebundene Suche wird umgebunden."""
+    if args.get("nur_baustein") is None or fid not in FELD_BAUSTEINE:
+        return args
+    ziel = FELD_BAUSTEINE[fid]
+    if ziel is FREI:
+        args.pop("nur_baustein", None)
+    else:
+        args["nur_baustein"] = ziel
+    return args
+
+
 def _argumente_je_feld(feld, filter_args, eu_ohne):
-    """Suchargumente für EIN Feld. Über die Kennung, nicht die Beschriftung."""
-    if FILTERFELDER != "feld":
-        return filter_args
-    args = dict(filter_args)
+    """Suchargumente für EIN Feld. Über die Kennung, nicht die Beschriftung.
+
+    Immer eine Kopie: Die Felder eines Abschnitts teilen sich `filter_args`.
+    """
     fid = feld.get("id")
+    args = _bausteine_je_feld(fid, dict(filter_args))
+    if FILTERFELDER != "feld":
+        return args
     if fid not in PROFILFELDER_SUCHE:
         args.pop("nur_quellen", None)
         args.pop("bevorzugte_quellen", None)
@@ -723,7 +756,10 @@ def belege_je_feld(felder, kontext, abschnitt_nr, uhr=None, zaehler=None, eu_ohn
     if schluessel:
         with ThreadPoolExecutor(max_workers=min(len(schluessel), 6)) as pool:
             roh = list(pool.map(
+                # Ohne Begrenzung je Dokument: Sie wirkte nur je Teilsuche, nicht auf die
+                # zusammengeführte Liste, und das Formular ist ohne sie gemessen (#14).
                 lambda s: hybrid_search(auftraege[s][0], top_k=TREFFER_JE_FELD, rerank=False,
+                                        je_dokument=0,
                                         **auftraege[s][1]),
                 schluessel))
     else:
@@ -974,33 +1010,42 @@ def _abstimmen(laeufe_daten, felder, laeufe, schwelle):
     return heraus, befunde
 
 
-def _deckungen_nachpruefen(vorschlaege, uhr=None):
-    """Stützt die angegebene Stelle den Wert wirklich? — NICHT im Einsatz, siehe unten.
+def _wert_klartext(wert, feld):
+    """Auswahlwerte als Beschriftung: Der Richter vergleicht Sprache, keine Kennungen.
 
-    Gebaut am 09.10.2026 gegen drei Fehler des Durchlaufs vom Vortag und am selben Tag wieder
-    ausgehängt, weil das bewertende Modell sie nicht findet. Vorgelegt wurden ihm zwei falsche
-    Deckungen und eine richtige; es urteilte dreimal „trägt". Bei der falschen Zielgruppe
-    („Tierärztinnen und Tierärzte" als Zuwendungsempfänger, Deckung „Gefördert wird die
-    Kastration … DURCH Tierärztinnen und Tierärzte") begründete es mit „die die Kastration
-    durchführen und gefördert werden" — die zweite Hälfte hat es selbst ergänzt. Auch mit
-    Abschnittsbezug im Feldnamen blieb es bei dreimal „trägt".
-
-    Steht hier, damit der Versuch nicht ein zweites Mal gemacht wird. Wer ihn wiederholt,
-    braucht zuerst ein strengeres Urteilsverfahren — ein anderes Modell oder einen Prompt, der
-    die Richtung einer Aussage prüft („durch X" ist nicht „an X").
-
-    Der Rest der Mechanik stimmt: Urteile nebenläufig, nur für Felder mit Deckung, Ausfall des
-    Modells lässt das Etikett unverändert. Wieder einhängen heißt: diesen Aufruf hinter
-    `_doppelte_werte_verwerfen` setzen.
+    „refund“ gegen „Auszahlung nach Abschluss gegen Nachweis“ ergäbe sonst ein falsches
+    „trägt nicht“. Was keine Option ist, bleibt, wie es ist.
     """
+    optionen = {o.get("value"): o.get("label") or o.get("value") for o in (feld or {}).get("options") or []}
+    if isinstance(wert, (list, tuple)):
+        return ", ".join(str(optionen.get(w, w)) for w in wert)
+    return str(optionen.get(wert, wert))
+
+
+def _deckungen_nachpruefen(vorschlaege, felder, uhr=None):
+    """Stützt die angegebene Stelle der Eingabe den Wert wirklich?
+
+    Ein zweites Modell urteilt über jede Deckung; was es nicht trägt, verliert das Etikett
+    „durch Ihre Angabe gedeckt“. Der Wert bleibt, die Oberfläche zeigt ihn dann als
+    geschlossen. Der Richter bekommt die Feldbeschreibung, weil die Frage nicht ist, ob die
+    Stelle wörtlich passt, sondern ob sie die Frage dieses Feldes beantwortet (ein
+    Empfängerkreis ist keine Voraussetzung). Ein Ausfall oder eine überschrittene Frist lässt
+    das Etikett, wie es war.
+    """
+    je_feld = {f["id"]: f for f in felder}
     betroffen = [v for v in vorschlaege if v.get("deckung")]
     if not betroffen:
         return []
     t0 = time.monotonic()
     urteile = deckung.mehrere_beurteilen(
-        [(v["label"], v["wert"], v["deckung"]) for v in betroffen])
+        [(v["label"] + (f" — {je_feld[v['feld']]['help']}"
+                        if (je_feld.get(v["feld"]) or {}).get("help") else ""),
+          _wert_klartext(v["wert"], je_feld.get(v["feld"])), v["deckung"]) for v in betroffen])
     if uhr is not None:
         uhr["deckung_pruefen"] = round(time.monotonic() - t0, 1)
+        # Die Summe entsteht vorher; der Wächter läuft danach und gehört hinein.
+        if "gesamt" in uhr:
+            uhr["gesamt"] = round(uhr["gesamt"] + uhr["deckung_pruefen"], 1)
 
     befunde = []
     for v, (urteil, warum, _) in zip(betroffen, urteile):
@@ -1283,63 +1328,21 @@ def such_eingrenzung(profil, foerderprofil):
     return nur_quellen, bevorzugt, ebenen, treffer
 
 
-def vorschlagen(abschnitt_nr, eingabe, felder, top_k=TOP_K, nur_landesrecht=True,
-                konsens=False, mit_belegen=True, abfrageart=None, ohne_dateien=None,
-                nachbarfelder=None, regelfall=False, entschieden=None, suchtext=None,
-                abschnittsbindung=None, profil=None, suchkontext=None, feldbindung=None,
-                foerderprofil=None, vorbildtext=None, vergleichsrichtlinie=None):
-    """Vorschläge je Zielfeld.
+def fundstellen_suchen(abschnitt_nr, felder, eingabe="", top_k=TOP_K, mit_belegen=True,
+                       abfrageart=None, ohne_dateien=None, suchtext=None, abschnittsbindung=None,
+                       profil=None, suchkontext=None, feldbindung=None, foerderprofil=None,
+                       vorbildtext=None, vergleichsrichtlinie=None, uhr=None):
+    """Die Fundstellensuche von `vorschlagen`, ohne den Vorschlag selbst.
 
-    felder: [{"id", "label", "kind", "options"?, "help"?}] — vom Aufrufer, siehe Modulkopf.
-    konsens: den Vorschlag mehrfach holen und abstimmen, siehe `_abstimmen`. Dreifache
-        Kosten, dafür eine gemessene Konfidenz statt der Selbstauskunft des Modells.
-    mit_belegen: Fundstellen aus dem Korpus holen und in den Prompt geben.
-    suchtext: womit im Korpus GESUCHT wird, falls das etwas anderes sein soll als `eingabe`.
+    Bei Feldbindung ruft der Satzfilter das Modell auf; der Vorschlag wird nicht erzeugt.
 
-        Die beiden fielen bis zum 06.10.2026 zusammen, und das war beim Knopf „Vorschlag
-        holen" ein Fehler: dort gibt es keine frische Eingabe, also reichte die Oberfläche
-        den GESAMTEN Chatverlauf durch. Als Eingabe ist er richtig — es sind die Angaben der
-        Bearbeiterin, und die Deckung soll daraus zitiert werden. Als Suchanfrage ist er das
-        Schlechteste, was man schicken kann: ein langer, thematisch gemischter Text trifft
-        überall ein bisschen und nirgends genau. Im Durchlauf vom 24.09.2026 kam so der
-        Richtlinien-TITEL als Deckung für die Bewilligungsbehörde heraus.
+    Eigene Funktion, damit das Messskript (`eval_fundstellen.py`) dieselbe Suche auslöst wie
+    das Formular, statt sie nachzubauen: Der Nachbau wich an Beschriftung, Profilfilter,
+    Abfrageart und EU-Eingrenzung ab und maß damit eine Suche, die es im Werkzeug nicht gab.
 
-        Ohne Angabe bleibt alles wie bisher — der Chat-Weg hat eine echte Eingabe und
-        braucht die Trennung nicht.
-    abfrageart: Sorte der Abfrage nach dem Prozessmodell, siehe `ABFRAGEARTEN`. Schränkt den
-        sichtbaren Korpusausschnitt ein und steht im Nachweis, damit die Oberfläche einen
-        Vorschlag nicht wie einen Fund darstellt.
-    vorbildtext: was die Bearbeiterin selbst geschrieben hat, um darin ein genanntes Vorbild zu
-        erkennen (BF-14, `vorbild`). Nicht `eingabe`: die enthält bestätigte Werte anderer
-        Abschnitte, und ein Kumulierungsfeld nennt andere Richtlinien aus anderen Gründen.
-        Nur beim Vorschlagen; im Prüfmodus und in den Messskripten kommt nichts an.
-    vergleichsrichtlinie: Dateiname der Richtlinie, die die Bearbeiterin aus den vorgeschlagenen
-        ähnlichen gewählt hat (R-039). Wirkt wie ein genanntes Vorbild.
-    abschnittsbindung: nur Fundstellen aus demselben Baustein. Ohne Angabe gilt
-        `config.ABSCHNITTSBINDUNG`; der Schalter ist da, um beide Seiten zu messen.
-    profil: die BESTÄTIGTEN Werte des Entwurfs als {Formularfeld: Wert}, für den Abgleich mit
-        den Steckbriefen der Korpusrichtlinien — siehe `profilfilter`. Ohne Angabe oder bei zu
-        wenig festgelegten Werten findet kein Abgleich statt und es wird im ganzen Korpus
-        gesucht.
-
-    Zu `mit_belegen`: die Suche kostet rund die Hälfte der Antwortzeit, und ob sie beim
-    FORMULIEREN etwas beiträgt, ist offen. Der Wert entsteht aus Musterbaustein und
-    Nutzereingabe — beide liegen ohne Suche vor. Die Belege liefern nur den Nachweis, und
-    zweimal war ausgerechnet dieser Nachweis das Problem: das Modell übernahm Wortlaut aus
-    einer fremden Richtlinie. Der Musterbaustein ist als Beleg oft der genauere, weil nach
-    ihm formuliert wurde. Der Schalter ist da, um das zu messen statt zu glauben.
-
-    Ergibt (vorschlaege, nachweis). `nachweis` trägt Fundstellen, Prompt-Kennungen und die
-    Befunde der Nachprüfung — das, was der Prüfvermerk und die Fehlersuche brauchen.
+    Ergibt {"bloecke", "metas", "profiltreffer", "vorbilder", "zaehler"}.
     """
-    # Zeiten je Abschnitt. Ein Aufruf dauert rund eine Minute, und ohne Aufschlüsselung
-    # wäre jede Beschleunigung geraten — deshalb fest eingebaut, nicht nur zum Messen.
-    uhr = {}
-    t0 = time.monotonic()
-    bausteine = rahmen(abschnitt_nr, nur_landesrecht)
-    rahmen_txt = _rahmen_text(bausteine)
-    uhr["musterbausteine"] = round(time.monotonic() - t0, 1)
-
+    uhr = {} if uhr is None else uhr
     if abfrageart and abfrageart not in ABFRAGEARTEN:
         raise ValueError(f"Unbekannte Abfrageart {abfrageart!r}, "
                          f"bekannt sind {sorted(ABFRAGEARTEN)}")
@@ -1392,6 +1395,81 @@ def vorschlagen(abschnitt_nr, eingabe, felder, top_k=TOP_K, nur_landesrecht=True
                                       nur_ebenen=nur_ebenen, vorbild_quellen=vorbild_quellen)
     else:
         bloecke, metas = [], []
+    return {"bloecke": bloecke, "metas": metas, "profiltreffer": profiltreffer,
+            "vorbilder": vorbilder, "zaehler": suchzaehler}
+
+
+def vorschlagen(abschnitt_nr, eingabe, felder, top_k=TOP_K, nur_landesrecht=True,
+                konsens=False, mit_belegen=True, abfrageart=None, ohne_dateien=None,
+                nachbarfelder=None, regelfall=False, entschieden=None, suchtext=None,
+                abschnittsbindung=None, profil=None, suchkontext=None, feldbindung=None,
+                foerderprofil=None, vorbildtext=None, vergleichsrichtlinie=None,
+                deckung_pruefen=True):
+    """Vorschläge je Zielfeld.
+
+    deckung_pruefen: Deckungen von einem zweiten Modell nachprüfen lassen. Aus für Messungen,
+        die dasselbe Urteil selbst fällen (`eval_deckung`, `eval_feld`), und für den Prüfmodus,
+        dessen „Eingabe“ der Entwurfstext ist, nicht eine Angabe der Bearbeiterin.
+
+    felder: [{"id", "label", "kind", "options"?, "help"?}] — vom Aufrufer, siehe Modulkopf.
+    konsens: den Vorschlag mehrfach holen und abstimmen, siehe `_abstimmen`. Dreifache
+        Kosten, dafür eine gemessene Konfidenz statt der Selbstauskunft des Modells.
+    mit_belegen: Fundstellen aus dem Korpus holen und in den Prompt geben.
+    suchtext: womit im Korpus GESUCHT wird, falls das etwas anderes sein soll als `eingabe`.
+
+        Die beiden fielen bis zum 06.10.2026 zusammen, und das war beim Knopf „Vorschlag
+        holen" ein Fehler: dort gibt es keine frische Eingabe, also reichte die Oberfläche
+        den GESAMTEN Chatverlauf durch. Als Eingabe ist er richtig — es sind die Angaben der
+        Bearbeiterin, und die Deckung soll daraus zitiert werden. Als Suchanfrage ist er das
+        Schlechteste, was man schicken kann: ein langer, thematisch gemischter Text trifft
+        überall ein bisschen und nirgends genau. Im Durchlauf vom 24.09.2026 kam so der
+        Richtlinien-TITEL als Deckung für die Bewilligungsbehörde heraus.
+
+        Ohne Angabe bleibt alles wie bisher — der Chat-Weg hat eine echte Eingabe und
+        braucht die Trennung nicht.
+    abfrageart: Sorte der Abfrage nach dem Prozessmodell, siehe `ABFRAGEARTEN`. Schränkt den
+        sichtbaren Korpusausschnitt ein und steht im Nachweis, damit die Oberfläche einen
+        Vorschlag nicht wie einen Fund darstellt.
+    vorbildtext: was die Bearbeiterin selbst geschrieben hat, um darin ein genanntes Vorbild zu
+        erkennen (BF-14, `vorbild`). Nicht `eingabe`: die enthält bestätigte Werte anderer
+        Abschnitte, und ein Kumulierungsfeld nennt andere Richtlinien aus anderen Gründen.
+        Nur beim Vorschlagen; im Prüfmodus und in den Messskripten kommt nichts an.
+    vergleichsrichtlinie: Dateiname der Richtlinie, die die Bearbeiterin aus den vorgeschlagenen
+        ähnlichen gewählt hat (R-039). Wirkt wie ein genanntes Vorbild.
+    abschnittsbindung: nur Fundstellen aus demselben Baustein. Ohne Angabe gilt
+        `config.ABSCHNITTSBINDUNG`; der Schalter ist da, um beide Seiten zu messen.
+    profil: die BESTÄTIGTEN Werte des Entwurfs als {Formularfeld: Wert}, für den Abgleich mit
+        den Steckbriefen der Korpusrichtlinien — siehe `profilfilter`. Ohne Angabe oder bei zu
+        wenig festgelegten Werten findet kein Abgleich statt und es wird im ganzen Korpus
+        gesucht.
+
+    Zu `mit_belegen`: die Suche kostet rund die Hälfte der Antwortzeit, und ob sie beim
+    FORMULIEREN etwas beiträgt, ist offen. Der Wert entsteht aus Musterbaustein und
+    Nutzereingabe — beide liegen ohne Suche vor. Die Belege liefern nur den Nachweis, und
+    zweimal war ausgerechnet dieser Nachweis das Problem: das Modell übernahm Wortlaut aus
+    einer fremden Richtlinie. Der Musterbaustein ist als Beleg oft der genauere, weil nach
+    ihm formuliert wurde. Der Schalter ist da, um das zu messen statt zu glauben.
+
+    Ergibt (vorschlaege, nachweis). `nachweis` trägt Fundstellen, Prompt-Kennungen und die
+    Befunde der Nachprüfung — das, was der Prüfvermerk und die Fehlersuche brauchen.
+    """
+    # Zeiten je Abschnitt. Ein Aufruf dauert rund eine Minute, und ohne Aufschlüsselung
+    # wäre jede Beschleunigung geraten — deshalb fest eingebaut, nicht nur zum Messen.
+    uhr = {}
+    t0 = time.monotonic()
+    bausteine = rahmen(abschnitt_nr, nur_landesrecht)
+    rahmen_txt = _rahmen_text(bausteine)
+    uhr["musterbausteine"] = round(time.monotonic() - t0, 1)
+
+    such = fundstellen_suchen(
+        abschnitt_nr, felder, eingabe, top_k=top_k, mit_belegen=mit_belegen,
+        abfrageart=abfrageart, ohne_dateien=ohne_dateien, suchtext=suchtext,
+        abschnittsbindung=abschnittsbindung, profil=profil, suchkontext=suchkontext,
+        feldbindung=feldbindung, foerderprofil=foerderprofil, vorbildtext=vorbildtext,
+        vergleichsrichtlinie=vergleichsrichtlinie, uhr=uhr)
+    bloecke, metas = such["bloecke"], such["metas"]
+    profiltreffer, vorbilder = such["profiltreffer"], such["vorbilder"]
+    suchzaehler = such["zaehler"]
     # Nach Zielfeld gruppiert, wenn je Feld gesucht wurde. Eine flache Liste zwänge das
     # Modell, für jedes Feld alle Stellen durchzugehen — und genau dabei greift es zur
     # erstbesten, die thematisch passt.
@@ -1545,6 +1623,8 @@ def vorschlagen(abschnitt_nr, eingabe, felder, top_k=TOP_K, nur_landesrecht=True
         })
 
     befunde += _doppelte_werte_verwerfen(vorschlaege)
+    if deckung_pruefen:
+        befunde += _deckungen_nachpruefen(vorschlaege, felder, uhr)
 
     fehlend = [f["id"] for f in felder if f["id"] not in {v["feld"] for v in vorschlaege}]
     if fehlend:

@@ -1053,6 +1053,52 @@ describe("Empfängerkreis nicht in Voraussetzungen wiederholen (BF-12)", () => {
     expect(r.message).toContain("Regelfall");
   });
 
+  it("Formular: fällt der ganze Vorschlag eines Pflichtfelds weg, sagt der Hinweis, dass es leer bleibt (#10)", async () => {
+    dienst([voraus(WIEDER)]);
+    const d = await bisBaustein3();
+    const r = (await app.inject({ method: "POST", url: `/api/drafts/${d.id}/abschnitt/4/vorschlag` })).json();
+    expect(r.hinweis).toContain("Kein Vorschlag für „Zuwendungsvoraussetzungen“");
+    expect(r.hinweis).toContain("ist ein Pflichtfeld");
+    expect(r.hinweis).not.toMatch(/  /);
+  });
+
+  it("Gegenprobe: ein Feld ohne Pflicht wird nicht eingefordert (#10)", async () => {
+    dienst([{ feld: "selectionCriteria", label: "Auswahl- und Wertungskriterien", wert: WIEDER }]);
+    const d = await bisBaustein3();
+    const r = (await app.inject({ method: "POST", url: `/api/drafts/${d.id}/abschnitt/4/vorschlag` })).json();
+    expect(r.hinweis).toContain("Kein Vorschlag für „Auswahl- und Wertungskriterien“");
+    expect(r.hinweis).not.toContain("Pflichtfeld");
+  });
+
+  it("Chat: fällt der ganze Vorschlag weg, sagt die Antwort es ebenso (#10)", async () => {
+    dienst([voraus(WIEDER)]);
+    const d = await bisBaustein3();
+    const r = (await app.inject({ method: "POST", url: `/api/drafts/${d.id}/chat/messages`,
+      payload: { message: "Antragsberechtigt sind Imkervereine mit Sitz im Land." } })).json();
+    expect(r.message).toContain("Kein Vorschlag für „Zuwendungsvoraussetzungen“");
+    expect(r.message).not.toMatch(/  /);
+  });
+
+  it("Gegenprobe: bleibt ein Rest des Vorschlags, kein Hinweis auf ein leeres Feld (#10)", async () => {
+    dienst([voraus(`${WIEDER} ${ECHT}`)]);
+    const d = await bisBaustein3();
+    const r = (await app.inject({ method: "POST", url: `/api/drafts/${d.id}/abschnitt/4/vorschlag` })).json();
+    expect(r.hinweis).toContain("weggelassen");
+    expect(r.hinweis).not.toContain("Kein Vorschlag");
+  });
+
+  it("Chat: ein aus der Angabe geschlossener Wert ohne Deckung heißt nicht Regelfall (#9)", async () => {
+    // Der Deckungswächter nimmt eine Deckung, die den Wert nicht trägt; der Wert bleibt aus der
+    // Angabe geschlossen. Die Meldung darf dann nicht behaupten, er stamme aus dem Regelfall.
+    dienst([{ ...voraus(ECHT), quelle: "eingabe", begruendung: "Aus Ihrer Angabe geschlossen." }]);
+    const d = await bisBaustein3();
+    await app.inject({ method: "POST", url: `/api/drafts/${d.id}/chat/messages`,
+      payload: { message: "Die Vereine müssen eingetragen sein." } });
+    const r = (await app.inject({ method: "POST", url: `/api/drafts/${d.id}/chat/messages`,
+      payload: {} })).json();
+    expect(r.message).not.toContain("Regelfall");
+  });
+
   it("Formular: ein gestrichener Stichpunkt ohne Punkt bekommt im Hinweis ein Satzende", async () => {
     dienst([voraus(`- Antragsteller sind Imkervereine mit Sitz im Land\n- ${ECHT}`)]);
     const d = await bisBaustein3();
@@ -1597,6 +1643,33 @@ describe("Quelldokument über /api/dokument (#48)", () => {
     const r = await app.inject({ method: "GET", url: "/api/dokument/gross.pdf" });
     expect(r.statusCode).toBe(502);
     expect(String(r.headers["content-type"])).toContain("text/plain");
+    // #11: Der Dienst war erreichbar; abgebrochen ist die Übertragung.
+    expect(r.body).toContain("Übertragung brach ab");
+    expect(r.body).not.toContain("nicht erreichbar");
+  });
+
+  it("Gegenprobe: Zeitgrenze mitten im Rumpf bleibt 504 (#11)", async () => {
+    const langsam = new ReadableStream({
+      start(c) {
+        c.enqueue(new Uint8Array([1]));
+        c.error(Object.assign(new Error("timeout"), { name: "TimeoutError" }));
+      },
+    });
+    dienst(() => new Response(langsam, { status: 200, headers: { "content-type": "application/pdf" } }));
+    const r = await app.inject({ method: "GET", url: "/api/dokument/gross.pdf" });
+    expect(r.statusCode).toBe(504);
+    expect(r.body).toContain("nicht rechtzeitig");
+  });
+
+  it("Word als HTML wird als .html gespeichert, PDF bleibt .pdf (#11)", async () => {
+    dienst(() => new Response("<p>M</p>", { status: 200, headers: { "content-type": "text/html; charset=utf-8" } }));
+    const r = await app.inject({ method: "GET", url: `/api/dokument/${encodeURIComponent("Merkblatt ä.DOCX")}` });
+    const kopf = String(r.headers["content-disposition"]);
+    expect(kopf).toContain('filename="Merkblatt -.html"');
+    expect(kopf).toContain("filename*=UTF-8''Merkblatt%20%C3%A4.html");
+    dienst(() => new Response(pdf, { status: 200, headers: { "content-type": "application/pdf" } }));
+    const p = await app.inject({ method: "GET", url: "/api/dokument/x.pdf" });
+    expect(String(p.headers["content-disposition"])).toContain('filename="x.pdf"');
   });
 
   it("Word als HTML: Node setzt CSP mit sandbox, auch wenn der Dienst sie vergisst", async () => {
