@@ -18,7 +18,7 @@ spec:
     spec:
       containers:
         - name: web
-          image: ghcr.io/aihpi/pilotproject-mleuv/web:sha-7a99ec0
+          image: ghcr.io/aihpi/pilotproject-mleuv/web:sha-c601056
           ports:
             - containerPort: 80
           readinessProbe:
