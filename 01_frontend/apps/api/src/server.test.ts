@@ -1643,6 +1643,33 @@ describe("Quelldokument über /api/dokument (#48)", () => {
     const r = await app.inject({ method: "GET", url: "/api/dokument/gross.pdf" });
     expect(r.statusCode).toBe(502);
     expect(String(r.headers["content-type"])).toContain("text/plain");
+    // #11: Der Dienst war erreichbar; abgebrochen ist die Übertragung.
+    expect(r.body).toContain("Übertragung brach ab");
+    expect(r.body).not.toContain("nicht erreichbar");
+  });
+
+  it("Gegenprobe: Zeitgrenze mitten im Rumpf bleibt 504 (#11)", async () => {
+    const langsam = new ReadableStream({
+      start(c) {
+        c.enqueue(new Uint8Array([1]));
+        c.error(Object.assign(new Error("timeout"), { name: "TimeoutError" }));
+      },
+    });
+    dienst(() => new Response(langsam, { status: 200, headers: { "content-type": "application/pdf" } }));
+    const r = await app.inject({ method: "GET", url: "/api/dokument/gross.pdf" });
+    expect(r.statusCode).toBe(504);
+    expect(r.body).toContain("nicht rechtzeitig");
+  });
+
+  it("Word als HTML wird als .html gespeichert, PDF bleibt .pdf (#11)", async () => {
+    dienst(() => new Response("<p>M</p>", { status: 200, headers: { "content-type": "text/html; charset=utf-8" } }));
+    const r = await app.inject({ method: "GET", url: `/api/dokument/${encodeURIComponent("Merkblatt ä.DOCX")}` });
+    const kopf = String(r.headers["content-disposition"]);
+    expect(kopf).toContain('filename="Merkblatt -.html"');
+    expect(kopf).toContain("filename*=UTF-8''Merkblatt%20%C3%A4.html");
+    dienst(() => new Response(pdf, { status: 200, headers: { "content-type": "application/pdf" } }));
+    const p = await app.inject({ method: "GET", url: "/api/dokument/x.pdf" });
+    expect(String(p.headers["content-disposition"])).toContain('filename="x.pdf"');
   });
 
   it("Word als HTML: Node setzt CSP mit sandbox, auch wenn der Dienst sie vergisst", async () => {

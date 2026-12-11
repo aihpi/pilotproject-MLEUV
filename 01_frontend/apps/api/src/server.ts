@@ -234,7 +234,10 @@ app.get("/api/dokument/:datei", async (req, reply) => {
   try {
     inhalt = Buffer.from(await res.arrayBuffer());
   } catch (e) {
-    return abbruch(e);
+    // Der Dienst war erreichbar; abgebrochen ist die Übertragung. Eine Zeitgrenze bleibt 504.
+    return (e as Error)?.name === "TimeoutError"
+      ? fehler(504, `${vorn} Der Vorschlagsdienst hat nicht rechtzeitig geantwortet.`)
+      : fehler(502, `${vorn} Die Übertragung brach ab.`);
   }
   const art = res.headers.get("content-type") ?? "application/octet-stream";
   // Word-Dateien kommen als HTML und laufen im iframe auf dem Ursprung der Anwendung. Die
@@ -245,9 +248,11 @@ app.get("/api/dokument/:datei", async (req, reply) => {
       .header("content-security-policy", HTML_SCHUTZ)
       .header("x-content-type-options", "nosniff");
   }
+  // Gespeichert wird, was ankommt: Eine als HTML gelieferte Word-Datei heißt .html.
+  const name = art.startsWith("text/html") ? datei.replace(/\.docx$/i, ".html") : datei;
   return reply
     .header("content-type", art)
-    .header("content-disposition", contentDisposition(datei, "inline"))
+    .header("content-disposition", contentDisposition(name, "inline"))
     .send(inhalt);
 });
 const HTML_SCHUTZ =
