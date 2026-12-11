@@ -108,11 +108,13 @@ def mit_word(korpus, tmp_path, monkeypatch):
     ordner = tmp_path / "korpus" / "03 Ordner"
     _word(ordner / "Merkblatt.docx", "Absatz mit <script>alert(1)</script> als Text",
           link="javascript:alert(2)")
-    # Der Link bleibt im HTML stehen; ausführen kann er sich nur ohne `sandbox`. Darum prüft
-    # test_word_kommt_als_html_mit_csp_sandbox die CSP und nicht den Link.
+    _word(ordner / "Hinweis ä.docx", "Mehr unter", link="https://example.org/pfad?a=1&b=2")
+    _word(ordner / "gross.docx", "Gross", link="  JAVASCRIPT:alert(3)")
+    _word(ordner / "post.docx", "Post", link="mailto:stelle@example.org")
     (ordner / "falsch.docx").write_bytes(PDF)
-    monkeypatch.setattr(api, "register", lambda: {"Merkblatt.docx": {}, "falsch.docx": {},
-                                                  "RL Probe ä.pdf": {}})
+    monkeypatch.setattr(api, "register", lambda: {
+        "Merkblatt.docx": {}, "falsch.docx": {}, "RL Probe ä.pdf": {}, "Hinweis ä.docx": {},
+        "gross.docx": {}, "post.docx": {}})
     return korpus
 
 
@@ -150,3 +152,60 @@ def test_gegenprobe_pdf_bleibt_pdf_ohne_sandbox(mit_word):
     r = mit_word.get("/dokument/RL%20Probe%20%C3%A4.pdf")
     assert r.headers["content-type"] == "application/pdf"
     assert "sandbox" not in r.headers.get("content-security-policy", "")
+
+
+# --- #11 Nachträge -----------------------------------------------------------------------
+
+@pytest.mark.parametrize("datei", ["Merkblatt.docx", "gross.docx", "post.docx"])
+def test_links_werden_text_ohne_fremdes_ziel(mit_word, datei):
+    # Ein Klick lud die Zielseite im iframe der Vorschau; auch ein javascript:-Link bleibt Text.
+    r = mit_word.get(f"/dokument/{datei}")
+    assert r.status_code == 200 and "<a " not in r.text.lower()
+    assert "Verweis" in r.text  # der Linktext bleibt
+    assert "javascript" not in r.text.lower() and "mailto" not in r.text.lower()
+
+
+def test_http_link_bleibt_als_lesbare_adresse(mit_word):
+    r = mit_word.get("/dokument/Hinweis ä.docx")
+    assert "<a " not in r.text.lower()
+    assert "Verweis (https://example.org/pfad?a=1&amp;b=2)" in r.text
+
+
+def test_word_wird_als_html_gespeichert(mit_word):
+    kopf = mit_word.get("/dokument/Hinweis ä.docx").headers["content-disposition"]
+    assert 'filename="Hinweis -.html"' in kopf and "filename*=UTF-8''Hinweis%20%C3%A4.html" in kopf
+
+
+def test_gegenprobe_pdf_behaelt_seinen_namen(mit_word):
+    assert "RL%20Probe%20%C3%A4.pdf" in mit_word.get("/dokument/RL Probe ä.pdf").headers["content-disposition"]
+
+
+def test_gleichzeitige_umwandlungen_bekommen_ihren_eigenen_inhalt(tmp_path, monkeypatch):
+    import threading
+    monkeypatch.setattr(api, "_word", None)
+    a, b = tmp_path / "a.docx", tmp_path / "b.docx"
+    _word(a, "Inhalt A")
+    _word(b, "Inhalt B")
+    start, ergebnis = threading.Barrier(4), {}
+
+    def lauf(i, pfad):
+        start.wait()
+        ergebnis[i] = api.word_als_html(str(pfad))
+    laeufe = [threading.Thread(target=lauf, args=(i, a if i % 2 else b)) for i in range(4)]
+    for t in laeufe:
+        t.start()
+    for t in laeufe:
+        t.join(60)
+    assert len(ergebnis) == 4
+    for i, html in ergebnis.items():
+        assert ("Inhalt A" in html) == bool(i % 2) and ("Inhalt B" in html) == (not i % 2)
+
+
+def test_belegte_umwandlung_meldet_sich_statt_zu_haengen(mit_word, monkeypatch):
+    monkeypatch.setattr(api, "WORD_WARTEN", 0.1)
+    api._umwandeln_sperre.acquire()
+    try:
+        r = mit_word.get("/dokument/Merkblatt.docx")
+    finally:
+        api._umwandeln_sperre.release()
+    assert r.status_code == 503 and "gerade umgewandelt" in r.json()["detail"]

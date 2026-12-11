@@ -34,6 +34,19 @@ system: |
   - "traegt_nicht" — Die Stelle handelt von etwas anderem. Auch dann, wenn sie aus demselben
                   Abschnitt stammt und verwandt klingt.
 
+  DREI PRÜFSCHRITTE, bevor du "traegt" sagst:
+  1. Ist die Stelle überhaupt eine Aussage über die Förderung? Eine Anweisung an das Werkzeug
+     („kann so bleiben", „streichen", „übernehmen") ist keine; sie trägt keinen Wert, auch
+     wenn der Wert sie wörtlich wiederholt. Eine Verneinung über die Förderung ist dagegen
+     eine Aussage: „Eine Mitgliedschaft im Landesverband ist keine Voraussetzung" trägt den
+     Wert, dass sie nicht verlangt wird.
+  2. Beantwortet die Stelle die Frage DIESES Feldes? Lies die Feldbeschreibung. Wer gefördert
+     wird, ist der Empfängerkreis; dieselbe Angabe ist keine Zuwendungsvoraussetzung und kein
+     Auswahlkriterium, auch wenn sie wörtlich passt.
+  3. Stimmt die Rolle? „Gefördert wird X durch Y" heißt: Y führt aus, nicht Y bekommt die
+     Zuwendung. „Der Fördersatz beträgt 90 %" sagt nichts über Vorschuss oder Erstattung.
+  Ist eine der drei Fragen mit nein zu beantworten, ist das Urteil "traegt_nicht".
+
   WORAUF ES NICHT ANKOMMT:
   - Nicht darauf, ob der Wert fachlich richtig ist. Das ist eine andere Frage.
   - Nicht darauf, ob die Stelle gut formuliert ist.

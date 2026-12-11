@@ -37,10 +37,14 @@ Quelldokumente gehören nach `02_backend/data/Daten des MLEUV/` (nicht im Repo).
 uv run python src/musterbausteine.py --pdf "<Musterrichtlinie>"
 uv run python src/ingest.py
 uv run python src/adressen_schreiben.py
-uv run python src/bausteine_schreiben.py
-uv run python src/korpusprofile.py --mit-modell
-uv run python src/verweise_schreiben.py
+uv run python src/neu_schneiden.py --ziel mleuv_gliederung
+COLLECTION=mleuv_gliederung uv run python src/bausteine_schreiben.py
+COLLECTION=mleuv_gliederung uv run python src/korpusprofile.py --mit-modell
+COLLECTION=mleuv_gliederung uv run python src/verweise_schreiben.py
 ```
+
+`ingest.py` füllt den Rohindex `mleuv_durchstich`; das Werkzeug liest den daraus nach
+Gliederungsnummern geschnittenen Index aus `COLLECTION` in `.env`.
 
 **Starten** (zwei Shells):
 

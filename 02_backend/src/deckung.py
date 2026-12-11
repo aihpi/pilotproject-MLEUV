@@ -15,7 +15,7 @@ Hier und nicht in `eval_deckung.py`, weil beide dasselbe Urteil brauchen: die Me
 Deckungen eines Laufs auszuzählen, und der Vorschlagsweg, um ein falsches Etikett zu
 verhindern. Zwei Fassungen desselben Urteils würden auseinanderlaufen, ohne dass es auffällt.
 """
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
 from bmds_prompt_loader import PromptLoader
@@ -23,7 +23,7 @@ from bmds_prompt_security import sanitize_and_wrap
 
 from judge_antwort import json_aus
 from llm import chat
-from config import BASE, JUDGE_MODEL, JUDGE_FALLBACKS
+from config import BASE, JUDGE_MODEL, JUDGE_FALLBACKS, RICHTER_FRIST
 
 loader = PromptLoader(Path(BASE) / "prompts", lang="de")
 
@@ -54,7 +54,7 @@ def beurteilen(feld, wert, stelle):
     return daten.get("urteil"), daten.get("begruendung", ""), modell
 
 
-def mehrere_beurteilen(faelle, max_parallel=6):
+def mehrere_beurteilen(faelle, max_parallel=6, frist=RICHTER_FRIST):
     """Mehrere Deckungen auf einmal. `faelle`: [(feld, wert, stelle)].
 
     Nebenläufig, weil die Aufrufe voneinander unabhängig sind: Ein Abschnitt hat selten mehr
@@ -72,5 +72,10 @@ def mehrere_beurteilen(faelle, max_parallel=6):
         except Exception as e:
             return None, f"Urteil nicht erreichbar: {type(e).__name__}", None
 
-    with ThreadPoolExecutor(max_workers=min(len(faelle), max_parallel)) as pool:
-        return list(pool.map(eins, faelle))
+    # Eine Frist für alle Urteile zusammen. Ohne sie probiert `chat` die ganze Ausweichkette
+    # mit je LLM_TIMEOUT durch, und der Node-Dienst bricht den fertigen Vorschlag ab.
+    pool = ThreadPoolExecutor(max_workers=min(len(faelle), max_parallel))
+    laeufe = [pool.submit(eins, f) for f in faelle]
+    fertig, _ = wait(laeufe, timeout=frist)
+    pool.shutdown(wait=False, cancel_futures=True)
+    return [l.result() if l in fertig else (None, "Urteil nicht rechtzeitig", None) for l in laeufe]
