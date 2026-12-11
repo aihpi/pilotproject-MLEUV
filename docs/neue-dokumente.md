@@ -86,12 +86,13 @@ Index.
 ## 4. Prüfen
 
 Jede Prüfung muss das genannte Ergebnis zeigen. Sonst nicht weitermachen und das
-Entwicklungsteam fragen.
+Entwicklungsteam fragen. `<NEU>` ist der neue Dateiname aus Schritt 1.
 
 | Befehl | Muss zeigen |
 |---|---|
 | `uv run python src/adressen_schreiben.py --probe` | **keine** Zeile „NICHT im Register“ |
 | `COLLECTION=<INDEX> uv run python src/bausteine_schreiben.py --probe` | Baustein 1 bis 8, jeweils mit einer Zahl größer als 0 |
+| `COLLECTION=<INDEX> uv run python src/dokument_pruefen.py "<NEU>"` | eine Zeile `OK  <NEU>`, darunter kein `NICHT OK` |
 | `uv run pytest -q` | am Ende `passed`, kein `failed` |
 | `uv run python src/repo_scan.py` | „Dateinamen aus den Ordnern 05–07: keine“ und „Wortlaut aus den lokalen Dateien: keiner“ |
 
@@ -108,6 +109,15 @@ curl -s -X POST localhost:6333/collections/<INDEX>/points/count \
 ```
 
 Erwartet: beim neuen Namen `"count":` **größer als 0**, beim alten `"count":0`.
+
+`dokument_pruefen.py` zeigt, ob das neue Dokument richtig gelesen wurde: wie viel seines Textes
+im Index steht, ob die Gliederungsnummern erkannt wurden und, bei Richtlinien, ob alle Abschnitte
+(Bausteine 1 bis 8) vorkommen. Steht bei „Im Index“ `0 Teile`, ist der Name falsch geschrieben
+oder das Dokument wurde nicht eingelesen. Bei jedem anderen `NICHT OK` liegt das Dokument im
+Index, die Suche findet aber Teile davon nicht. In beiden Fällen das Entwicklungsteam fragen.
+
+Mit `--alle` statt des Dateinamens prüft es den ganzen Bestand und zeigt nur Auffälliges. Diese
+Ausgabe nennt auch Dateinamen aus den Ordnern 05–07: nicht weitergeben, nicht in Issues.
 
 ## 5. Aufs Cluster bringen
 
